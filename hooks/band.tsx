@@ -4,7 +4,7 @@ import type { EngineInterface, On } from 'claude-code'
 import type { HorusPonytailLevel, HorusProgress, HorusTaskStatus } from '../types'
 import * as core from './core'
 import { motionCss, setMotion } from './motion'
-import { bg, dim, err, gold, goldBright, goldDim, ok, panelHi, purple, text, tierColor } from './theme'
+import { bg, dim, err, gold, goldBright, ok, panelHi, purple, text, tierColor } from './theme'
 
 // The scan reads state refs only off literals in this file: restate core's atoms here, initials and shape tags from core.
 const phase = atom({ plugin: 'eyes-of-horus', key: 'phase' } as const, core.phase.initial)
@@ -67,18 +67,16 @@ export const ctxColor = (pct: number) => (pct > 90 ? err : pct > 70 ? purple : g
 const svgDoc = (w: number, h: number, body: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`
 
-// Desktop ctx bar: a thin rounded track in panelHi and a solid fill (gold -> goldBright while under 70 %).
+// Desktop ctx bar: a thin rounded track in panelHi and a solid fill in the ctx colour.
 export function ctxSvg(pct: number, w: number, h = 12): string {
   const color = ctxColor(pct)
   const fill = Math.round((w * Math.min(100, Math.max(0, pct))) / 100)
   const y = (h - BAR_H) / 2
-  const grad = `<defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="${gold}"/><stop offset="1" stop-color="${goldBright}"/></linearGradient></defs>`
   return svgDoc(
     w,
     h,
-    (color === gold ? grad : '') +
-      `<rect y="${y}" width="${w}" height="${BAR_H}" rx="2" fill="${panelHi}"/>` +
-      (fill > 0 ? `<rect y="${y}" width="${fill}" height="${BAR_H}" rx="2" fill="${color === gold ? 'url(#g)' : color}"/>` : ''),
+    `<rect y="${y}" width="${w}" height="${BAR_H}" rx="2" fill="${panelHi}"/>` +
+      (fill > 0 ? `<rect y="${y}" width="${fill}" height="${BAR_H}" rx="2" fill="${color}"/>` : ''),
   )
 }
 
@@ -216,7 +214,7 @@ export const registerBand = (on: On) => {
                   {` ${l} `}
                 </Text>
               ) : (
-                <Text color={goldDim}>{` ${l} `}</Text>
+                <Text color={dim}>{` ${l} `}</Text>
               )}
             </Button>
           ))}

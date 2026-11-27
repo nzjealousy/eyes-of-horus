@@ -145,8 +145,7 @@ const TRADES = [['general-purpose', 'hammer'], ['Explore', 'torch'], ['Plan', 's
   ]
   let y = 12
   const body = parts.map(([svg, h]) => {
-    // each drawing phases its dot grid by its offset in the section, as the pane does
-    const out = nest(svg.replace(/<pattern id="d" y="[^"]*"/, `<pattern id="d" y="${-((y - 12) % 16)}"`), 12, y)
+    const out = nest(svg, 12, y)
     y += h
     return out
   })
@@ -169,14 +168,14 @@ const TRADES = [['general-purpose', 'hammer'], ['Explore', 'torch'], ['Plan', 's
   }
   const rows = []
   const line = (spans, right, button) => rows.push({ spans, right, button })
-  line([['▾ The Hall of Truth:', T.gold, true]])
+  line([['▾ The Hall of Truth', T.gold, true]])
   const now = nowLine(LOG, 'tool', NOW - s(9), tagOf)
   line([[`${now.text} · ${fmtElapsed(NOW - now.since)}`, T.aqua]], undefined, 'Stop turn')
   line(HALL_FILTERS.flatMap((f, i) => [...(i ? [[' · ', T.dim]] : []), [FILTER_LABEL[f], f === 'all' ? T.gold : T.dim, f === 'all']]))
   line([[`turns ${USAGE.turns} · ${fmtElapsed(NOW - USAGE.startedAt)} · ctx ${USAGE.contextPct}%`, T.dim]])
   for (const l of hallLines(LOG, 'all', [], NOW)) {
     if (l.kind === 'head') {
-      line([[headLabel(l), T.gold]], fmtElapsed(l.ms))
+      line([[headLabel(l), T.text]], fmtElapsed(l.ms))
       continue
     }
     const x = l.entry

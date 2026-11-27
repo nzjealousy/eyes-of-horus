@@ -150,8 +150,8 @@ test('the running clock ticks inside the Svg: digit columns delayed by the elaps
   expect(later.svg).toContain('animation:eoh-off 1s 3337s forwards')
   expect(later.w).toBeGreaterThan(clockSvg(100, 20, 12, { ...run(0), status: 'done' }).w)
   expect(clockSvg(100, 20, 12, { ...run(0), status: 'failed' }).svg).toContain('>—<')
-  // Each drawing phases its patch of the dotted grid by its offset down the section.
-  expect(rowSvg(240, 'Running · 1', 40)).toContain('<pattern id="d" y="-8"')
+  // No dot grid behind the drawings.
+  expect(rowSvg(240, 'Running · 1', 40)).not.toContain('<pattern')
 })
 
 test('card drawings: one well-formed Svg each, walking only while running, escaped titles', async () => {
@@ -290,12 +290,11 @@ test('the pane draws cards and the rail, and a press opens the agent in the Temp
   expect(toasts).toEqual(['The Temple is not shown (no-surface)', 'The Temple is not shown (no-surface)'])
 })
 
-test('desktop: header tiles, grid, one Svg per card, groups and a planned card; terminal: god glyphs', async ($, on) => {
+test('desktop: header tiles, one Svg per card, groups and a planned card; terminal: god glyphs', async ($, on) => {
   seed(on, SEEDED)
   const desk = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const svgs = await desk.findAll({ type: 'Svg' })
   const alts = svgs.map(s => String(s.props.alt))
-  expect(String(svgs[0]?.props.source)).toContain('<pattern id="d"') // the header's patch of the grid
   expect(alts).toContain('Gods: ≈$0.42, 12k tokens, 02:05')
   expect(alts).toContain('Slaves')
   expect(alts.some(a => a.startsWith('Ra waiting') && a.includes('Horus running'))).toBe(true)
@@ -305,9 +304,8 @@ test('desktop: header tiles, grid, one Svg per card, groups and a planned card; 
   expect(alts).toContain('Planned task: Bastet · light, planned')
   for (const s of svgs) expect(String(s.props.source).length).toBeLessThan(131072)
   for (const label of ['Running · 1', 'Finished · 1', 'Planned · 1']) expect(alts).toContain(label)
-  // Rows stack down one grid: each drawing's pattern is phased by the heights above it (header 78, roster 60, head 24, card 78, plan 46).
-  // The last Svg is the Hall's Now line, which is off the grid (no pattern).
-  expect(svgs.map(s => /<pattern id="d" y="(-?\d+)"/.exec(String(s.props.source))?.[1])).toEqual(['0', '-14', '-10', '-2', '0', '-8', '-6', '-14', '-12', '-4', undefined])
+  // No drawing carries the old dot grid.
+  for (const s of svgs) expect(String(s.props.source)).not.toContain('<pattern id="d"')
   expect(String(svgs.at(-1)?.props.alt)).toBe('◈ idle')
   await desk.unmount()
 
@@ -327,7 +325,7 @@ const headOf = async (ui: Finder, surface: string, n: number) =>
     : (await ui.find({ key: `turn:${n}` }))?.text
 const titleOf = async (ui: Finder, surface: string) =>
   surface === 'desktop'
-    ? `${(await ui.find({ key: 'session-toggle' }))?.text}${(await ui.find({ type: 'Text', text: / The Hall of Truth:$/ }))?.text}`
+    ? `${(await ui.find({ key: 'session-toggle' }))?.text}${(await ui.find({ type: 'Text', text: / The Hall of Truth$/ }))?.text}`
     : (await ui.find({ key: 'session-toggle' }))?.text
 
 test('The Hall of Truth and Gods fold and unfold', async ($, on) => {
@@ -341,12 +339,12 @@ test('The Hall of Truth and Gods fold and unfold', async ($, on) => {
       return $.ui.mount({ ...PANE, surface })
     }
     let ui = await $.ui.mount({ ...PANE, surface })
-    expect(await titleOf(ui, surface)).toBe('▾ The Hall of Truth:')
+    expect(await titleOf(ui, surface)).toBe('▾ The Hall of Truth')
     expect((await ui.find({ key: 'agents-toggle' }))?.text).toBe('Collapse')
     await ui.unmount()
 
     ui = await press('session-toggle')
-    expect(await titleOf(ui, surface)).toBe('▸ The Hall of Truth:')
+    expect(await titleOf(ui, surface)).toBe('▸ The Hall of Truth')
     expect(await ui.find({ type: 'Text', text: /turns 3/ })).toBeDefined() // the one-line stats stay
     expect(await ui.find({ type: 'Text', text: 'make it so' })).toBeUndefined()
     await ui.unmount()

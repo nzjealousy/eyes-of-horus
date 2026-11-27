@@ -683,7 +683,7 @@ export const registerTemple = (on: On) => {
       )
     }
 
-    // --- overview, desktop: a stack of Svgs of known height down one dotted grid. A chamber's ↗ Button sits at offset
+    // --- overview, desktop: a stack of Svgs of known height. A chamber's ↗ Button sits at offset
     // 0 in the top-right corner its drawing keeps clear, in a Box hugging the drawing (as the Gods cards' does).
     let y = 0
     const at = (h: number) => (y += h) - h

@@ -33,7 +33,7 @@ const armedStop = atom({ plugin: 'eyes-of-horus', key: 'armedStop' } as const, c
 export const PANE_TITLE = 'The Field of Reeds (Aaru)'
 export const GODS_LABEL = 'Gods'
 export const SLAVES_LABEL = 'Slaves'
-export const HALL_LABEL = 'The Hall of Truth:'
+export const HALL_LABEL = 'The Hall of Truth'
 
 export type Card = {
   key: string
@@ -124,12 +124,10 @@ export const KIND: Record<HorusLogKind, [string, string]> = {
   reply: ['✦', T.orbCore],
 }
 
-// Obsidian -> deep purple, with a faint gold Wedjat (eye of Horus).
+// Flat obsidian, with a faint gold Wedjat (eye of Horus).
 const BACKDROP_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" preserveAspectRatio="none" viewBox="0 0 100 100">' +
-  '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
-  `<stop offset="0" stop-color="${T.bg}"/><stop offset="0.55" stop-color="${T.panel}"/><stop offset="1" stop-color="${T.purpleDim}"/></linearGradient></defs>` +
-  '<rect width="100" height="100" fill="url(#g)"/>' +
+  `<rect width="100" height="100" fill="${T.bg}"/>` +
   '<svg x="20" y="20" width="60" height="60" viewBox="0 0 120 80" preserveAspectRatio="xMidYMid meet">' +
   `<g fill="none" stroke="${T.gold}" stroke-width="2.5" stroke-linecap="round" opacity="0.08">` +
   '<path d="M10 18 Q60 0 110 14"/>' +
@@ -162,14 +160,13 @@ export async function setBackdrop($: BackdropApi): Promise<void> {
 }
 
 // --- desktop drawings: every row of the Gods section is one Svg of known pixel height (header, group heads,
-// cards), each drawing its own patch of the dotted grid, so nothing is laid over anything but the two Buttons, which
+// cards), so nothing is laid over anything but the two Buttons, which
 // sit at offset 0 in corners each drawing keeps empty (offset 0 needs no cell-to-pixel guess).
 
 const FONT = "'Segoe UI',-apple-system,BlinkMacSystemFont,sans-serif"
 export const PLAN_H = 46
 export const HEAD_H = 78
 export const ROW_H = 24
-const GRID_STEP = 16
 export const X0 = 54 // text starts right of the god (drawn 4..46)
 export const OPEN_W = 40 // top-right corner of a card kept clear for the ↗ Button laid over it
 export const TOGGLE_W = 96 // top-right corner of the header kept clear for the Collapse/Expand Button
@@ -205,13 +202,9 @@ export const fitText = (s: string, size: number, maxW: number) => {
 const CSS =
   `<style>.t{fill:${T.text}}.s{fill:${T.dim}}.k{fill:${T.panelHi}}.ln{stroke:${T.panelHi}}` +
   '.live{animation:eoh-live 1.6s ease-in-out infinite}@keyframes eoh-live{50%{opacity:.3}}</style>'
-// The dot pattern is phased by the drawing's offset in the section, so stacked drawings continue one grid.
-const dots = (W: number, H: number, gridY: number) =>
-  `<defs><pattern id="d" y="${-(gridY % GRID_STEP)}" width="${GRID_STEP}" height="${GRID_STEP}" patternUnits="userSpaceOnUse">` +
-  `<circle cx="${GRID_STEP / 2}" cy="${GRID_STEP / 2}" r="1" fill="${T.goldDim}" opacity="0.4"/></pattern></defs>` +
-  `<rect width="${W}" height="${H}" fill="url(#d)"/>`
-export const svgDoc = (W: number, H: number, gridY: number, body: string) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" class="eoh-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${CSS}${motionCss('eoh-svg')}${dots(W, H, gridY)}${body}</svg>`
+// gridY (the drawing's offset down the section) phased the old dot grid; it is unused now and kept so callers stay as they are.
+export const svgDoc = (W: number, H: number, _gridY: number, body: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" class="eoh-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${CSS}${motionCss('eoh-svg')}${body}</svg>`
 export const text = (x: number, y: number, size: number, body: string, attrs = '') =>
   `<text x="${x}" y="${y}" font-family="${FONT}" font-size="${size}"${attrs}>${body}</text>`
 export const r1 = (n: number) => Math.round(n * 10) / 10
@@ -567,7 +560,7 @@ export const registerPane = (on: On) => {
   on('ui.render', { component: 'Backdrop' }, ($, e, next) => {
     if (e.surface !== 'desktop' || e.props.plugin !== 'eyes-of-horus') return next(e)
     const { Svg } = $.ui.resolve(e)
-    return <Svg source={BACKDROP_SVG} alt="Obsidian to deep purple gradient with a faint gold Eye of Horus" />
+    return <Svg source={BACKDROP_SVG} alt="Obsidian black with a faint gold Eye of Horus" />
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
@@ -612,14 +605,14 @@ export const registerPane = (on: On) => {
       </Button>
     )
 
-    // --- Gods and Slaves, desktop: a stack of Svgs of known height (header, roster strips, group heads, cards) down
-    // one dotted grid. The Buttons sit at offset 0 in the top-right corner their drawing keeps clear, each in a Box
+    // --- Gods and Slaves, desktop: a stack of Svgs of known height (header, roster strips, group heads, cards).
+    // The Buttons sit at offset 0 in the top-right corner their drawing keeps clear, each in a Box
     // hugging the drawing (alignSelf), so that corner is the drawing's own whatever a cell measures in pixels.
     const desktopTop = () => {
       if (e.surface !== 'desktop' || !('Svg' in ui)) return undefined
       const { Svg } = ui
       const SW = svgWidth(W)
-      let y = 0 // each drawing's offset down the section, which phases its patch of the grid
+      let y = 0 // each drawing's offset down the section
       const at = (h: number) => (y += h) - h
       const headH = folded.agents ? HEAD_FOLD_H : HEAD_H
       const header = (
@@ -887,10 +880,10 @@ export const registerPane = (on: On) => {
               </Button>
             ) : null}
             {desk ? (
-              <Text mono color={T.gold}>{trunc(headLabel(hd).slice(1), W - dur.length - 3)}</Text>
+              <Text mono color={T.text}>{trunc(headLabel(hd).slice(1), W - dur.length - 3)}</Text>
             ) : (
               <Button key={`turn:${hd.turn}`} plain onPress={toggle}>
-                <Text color={T.gold}>{trunc(headLabel(hd), W - dur.length - 1)}</Text>
+                <Text color={T.text}>{trunc(headLabel(hd), W - dur.length - 1)}</Text>
               </Button>
             )}
           </Box>

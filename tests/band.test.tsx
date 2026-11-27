@@ -2,7 +2,7 @@ import type { EngineInterface, On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
 import { budget, compactNumber, ctxCells, ctxColor, ctxSvg, dashboardVisible, duration, progressRuns, progressSvg, progressView } from '../hooks/band'
-import { aqua, err, gold, goldBright, panelHi, purple, purpleDim } from '../hooks/theme'
+import { aqua, err, gold, panelHi, purple, purpleDim } from '../hooks/theme'
 import type { HorusProgress } from '../types'
 
 const BAND = (bodyColumns = 80, maxRows = 12) =>
@@ -118,8 +118,8 @@ test('ctx bar: colour thresholds, svg fill, terminal cells', () => {
   expect(ctxColor(90)).toBe(purple)
   expect(ctxColor(91)).toBe(err)
   const low = ctxSvg(50, 96)
-  expect(low).toContain('url(#g)')
-  expect(low).toContain(goldBright)
+  expect(low).toContain(`fill="${gold}"`)
+  expect(low).not.toContain('Gradient')
   expect(low).toContain('width="48"')
   expect(ctxSvg(95, 96)).toContain(`fill="${err}"`)
   // Empty: the track alone.

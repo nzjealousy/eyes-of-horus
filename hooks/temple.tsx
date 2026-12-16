@@ -7,7 +7,7 @@ import type { On } from 'claude-code'
 import type { HorusAgent, HorusAgentStatus } from '../types'
 import { fmtElapsed } from './clients/agent-clock'
 import * as core from './core'
-import { godGlyph, godSvg, POSE_H, POSE_W, poseSvg, slaveKey } from './gods'
+import { godGlyph, godSvg, POSE_H, POSE_W, poseSvg, slaveKey, tierOf } from './gods'
 import { agentFeed, focusChamber, templeModel } from './hall'
 import type { FeedItem } from './hall'
 import { setMotion } from './motion'
@@ -36,7 +36,6 @@ import {
   text,
   textWidth,
   tierColorOf,
-  tierOf,
   whoOf,
   xml,
 } from './pane'
@@ -450,7 +449,7 @@ export const registerTemple = (on: On) => {
     // Narrow, the hall alone fills the first screen: working agents come first, the hall below them.
     const chambersFirst = W <= NARROW_COLS && working > 0
     const rooms: Room[] = model.chambers.map(c => ({ ...c, status: 'running', ms: Math.max(0, now - c.startedAt) }))
-    // The focused agent, running or finished; its tier is its savvy-flow task's, else its type's (as templeModel).
+    // The focused agent, running or finished; its tier is its flow task's, else its type's (as templeModel).
     const roomOf = (a: HorusAgent): Room => {
       const tier = flow?.tasks.findLast(t => t.title === a.title)?.tier ?? tierOf(a.type)
       return {

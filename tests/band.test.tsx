@@ -27,36 +27,11 @@ const flow = (over: Partial<HorusProgress> = {}): HorusProgress => ({
   ...over,
 })
 
-// Stands for the engine beneath the plugin (core's hooks run too: the ponytail flag, the clock, commands).
-function engine(on: On, isCommandRefused = false) {
-  const commands: string[] = []
-  const toasts: string[] = []
-  const clock = mock.clock(on, { now: 100_000 })
-  mock.env(on, { HOME: '/home/u' })
-  on('fs.read', () => ({ deny: 'ENOENT' }))
-  on('command.run', (_, e) => {
-    if (isCommandRefused) throw new Error('ponytail is not installed')
-    commands.push(`${e.command} ${e.args}`)
-    return { text: '' }
-  })
-  on('ui.toast', (_, e) => {
-    toasts.push(String(e.text))
-    return { value: undefined }
-  })
-  return { clock, commands, toasts }
-}
+// Stands for the engine beneath the plugin (core's hooks run too: the clock, the tools).
+const engine = (on: On) => ({ clock: mock.clock(on, { now: 100_000 }) })
 
-let rows = 0
-const progressCall = (input: Record<string, unknown>) => ({
-  message: {
-    type: 'assistant' as const,
-    role: 'assistant' as const,
-    content: [{ type: 'tool_use', id: 'tp', name: 'mcp__savvy-progress__progress', input }],
-  },
-  door: 'response' as const,
-  origin: { kind: 'model' as const, model: 'm' },
-  uuid: `band-p${++rows}`,
-})
+const callProgress = ($: { tool: { call: unknown } }, input: object) =>
+  ($.tool.call as (i: object) => Promise<unknown>)({ ...input, tool: 'mcp__eyes-of-horus__progress' })
 
 test('compact numbers and durations', () => {
   expect(compactNumber(266_800_000)).toBe('266.8M')
@@ -130,38 +105,31 @@ test('ctx bar: colour thresholds, svg fill, terminal cells', () => {
 })
 
 for (const surface of ['terminal', 'desktop'] as const) {
-  test(`band on ${surface}: dashboard, level press, no terminal button, rail`, async ($, on) => {
-    const { commands } = engine(on)
+  test(`band on ${surface}: dashboard, no buttons, rail`, async ($, on) => {
+    engine(on)
     const ui = await $.ui.mount({ ...BAND(), surface })
 
-    expect(await ui.find({ key: 'ph:level:off' })).toBeDefined()
     expect((await ui.find({ type: 'Text', text: /266|cost/ }))?.text).toBeDefined()
     expect(await ui.find({ type: 'Text', text: 'ctx' })).toBeDefined()
     // The ctx bar: one Svg on the desktop, a solid text line on the terminal.
     if (surface === 'desktop') expect(await ui.find({ type: 'Svg' })).toBeDefined()
     else expect(await ui.find({ type: 'Text', text: /─/ })).toBeDefined()
-    // The terminal button is gone.
-    expect(await ui.find({ key: 'ph:terminal' })).toBeUndefined()
+    // The dashboard only shows; nothing in it is pressed.
+    expect(await ui.find({ type: 'Button' })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: ' >_ ' })).toBeUndefined()
     expect((await ui.findAll({ type: 'Text', in: 'horus:rail' })).length).toBeGreaterThan(0)
-
-    // The active level is not run again; another one runs ponytail's command.
-    await ui.press({ key: 'ph:level:off' })
-    await ui.press({ key: 'ph:level:lite' })
-    expect(commands).toEqual(['ponytail:ponytail lite'])
-
     await ui.unmount()
   })
 
   test(`progress row on ${surface}: active, then done, then collapsed`, async ($, on) => {
     const { clock } = engine(on)
     const title = `Flow ${surface}`
-    await $.session.append(progressCall({ title, total: 2, done: 1, phase: 'delegate', tasks: [{ title: 'x', tier: 'heavy' }, { title: 'y', tier: 'light' }] }))
+    await callProgress($, { title, total: 2, done: 1, phase: 'delegate', tasks: [{ title: 'x', agent: 'anubis' }, { title: 'y', agent: 'bastet' }] })
     let ui = await $.ui.mount({ ...BAND(), surface })
     expect(await ui.find({ type: 'Text', text: `◈ ${title}` })).toBeDefined()
     await ui.unmount()
 
-    await $.session.append(progressCall({ done: 2, finished: true }))
+    await callProgress($, { done: 2, finished: true })
     ui = await $.ui.mount({ ...BAND(), surface })
     expect((await ui.find({ type: 'Text', text: /done 2\/2/ }))?.text).toBe(`✓ ${title} · done 2/2`)
     await ui.unmount()
@@ -169,6 +137,14 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await clock.advance(10_001)
     ui = await $.ui.mount({ ...BAND(), surface })
     expect(await ui.find({ type: 'Text', text: /done 2\/2|◈/ })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test(`a flow with no title reads Horus flow on ${surface}`, async ($, on) => {
+    engine(on)
+    await callProgress($, { total: 2, done: 1 })
+    const ui = await $.ui.mount({ ...BAND(), surface })
+    expect(await ui.find({ type: 'Text', text: '◈ Horus flow' })).toBeDefined()
     await ui.unmount()
   })
 
@@ -198,14 +174,6 @@ test('the done line runs 10 s from the stored finishedAt, so a reload (fresh mod
   // One redraw at the window's end, not one per render.
   expect(progressView($, fin, 101_000)).toBe('done')
   expect(timers).toEqual([6000])
-})
-
-test('a refused level switch shows a toast', async ($, on) => {
-  const { toasts } = engine(on, true)
-  const ui = await $.ui.mount({ ...BAND(), surface: 'terminal' })
-  await ui.press({ key: 'ph:level:full' })
-  expect(toasts).toEqual(['Horus: could not switch ponytail to full'])
-  await ui.unmount()
 })
 
 test('the prompt hint gets a horus tail on the terminal only', async ($, on) => {

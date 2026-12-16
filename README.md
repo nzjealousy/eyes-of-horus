@@ -14,23 +14,15 @@ A realistic ASCII eye sits centred under the latest reply: a photo-like crop of 
 
 ### The dashboard band
 
-A band above the prompt holds ponytail level buttons, a context bar, cost, token, agent-time and turn counts, the savvy-flow progress bar, and a heartbeat trace that speeds up while Claude works. The ponytail buttons need the [ponytail](#optional-extras) plugin; the progress bar needs savvy-flow.
+A band above the prompt holds a context bar, cost, token, agent-time and turn counts, a progress bar for the [orchestrator](#the-agents-and-the-orchestrator), and a heartbeat trace that speeds up while Claude works.
 
 ### The Gods pane
 
 ![The Gods pane: cost, tokens and a ticking session clock, two running agent cards and one finished card](docs/img/gods-pane.svg)
 
-A side pane with a card for each agent. A savvy-flow agent is drawn as a god by its tier; any other agent is a worker whose tool depends on its type. Each card shows the task, the tier and model, a ticking clock, the agent's own step bar and its token count. Running and Finished groups fold on their own. `/clear` empties the cards, the log and the counts.
+A side pane with a card for each agent. The plugin's own five agents are drawn as their gods; any other agent is a worker whose tool depends on its type. Each card shows the task, the god and model, a ticking clock, the agent's own step bar and its token count. Running and Finished groups fold on their own. `/clear` empties the cards, the log and the counts.
 
 ![Every god and worker trade in its work pose: Ra, Anubis, Horus, Thoth, Bastet, and workers with a hammer, torch, scroll, basket and brush](docs/img/sprites.svg)
-
-| Tier | God |
-| --- | --- |
-| `savvy-fable` | Ra |
-| `savvy-heavy` | Anubis |
-| `savvy-careful` | Horus |
-| `savvy-medium` | Thoth |
-| `savvy-light` | Bastet |
 
 ### The Hall of Truth
 
@@ -61,6 +53,27 @@ Each working agent gets a chamber: its animated figure, progress bar, running cl
 
 Figures walk, work, breathe, blink and celebrate, each in its own rhythm. The animations ignore the operating system's reduced-motion setting on purpose, so they play even with system animations turned off. `/horus-motion off` turns them off for the mod; `/horus-motion on` turns them back on.
 
+## The agents and the orchestrator
+
+The plugin ships five agents. Claude can call them like any other agent, and the orchestrator picks between them by what makes a task hard.
+
+| God | Agent type | Model and effort | Used for |
+| --- | --- | --- | --- |
+| Ra | `eyes-of-horus:ra` | Fable, high | The hardest logic, bugs Anubis could not solve, complex animation; design only when you ask |
+| Anubis | `eyes-of-horus:anubis` | Opus, xhigh | Unfamiliar or messy code, bugs with no known cause |
+| Horus | `eyes-of-horus:horus` | Opus, high | A clear approach that needs careful execution: invariants, many edge cases |
+| Thoth | `eyes-of-horus:thoth` | Opus, medium | Standard features, fixes with a known cause |
+| Bastet | `eyes-of-horus:bastet` | Opus, low | Mechanical edits, config, running builds and tests |
+
+`/eyes-of-horus:horus-flow <task>` starts the orchestrator. The main session plans the task and waits for your approval if your rules ask for it. It then briefs the agents, reads each diff, re-runs the tests and reports back. It sends a task back at most twice before it changes the plan or asks you.
+
+Two tools feed the progress bars:
+
+| Tool | Called by | What it sets |
+| --- | --- | --- |
+| `mcp__eyes-of-horus__progress` | the main session | The band's progress bar: title, phase, how many tasks are done, and the list of tasks with the god assigned to each. |
+| `mcp__eyes-of-horus__step` | a working agent | The step bar on that agent's own card: steps done, total and a short note. |
+
 ## Install the mod only
 
 From a shell:
@@ -76,20 +89,18 @@ In the desktop app, where `/plugin` does not run: click + next to the prompt box
 
 ## Install the whole kit
 
-`horus-kit` installs the mod together with the savvy-flow workflow and adds a setup command. Add the `claude-kit` marketplace first, because savvy-flow and savvy-progress come from it:
+`horus-kit` installs the mod, with its agents and orchestrator, and adds a setup command:
 
 ```
-claude plugin marketplace add https://github.com/JohnnyVizz/claude-kit.git
 claude plugin marketplace add nzjealousy/eyes-of-horus
 claude plugin install horus-kit@eyes-of-horus
 ```
 
 Then run `/reload-plugins` and `/horus-kit:setup`. The setup:
 
-1. checks that `eyes-of-horus`, `savvy-flow` and `savvy-progress` are installed and prints the install commands for any that are missing (it runs none);
-2. lists the optional extras below;
-3. copies a notes-vault memory (an ICARUS index, global rules, agent notes and a project template) into a folder you choose;
-4. offers to append matching working rules to `~/.claude/CLAUDE.md`.
+1. checks that `eyes-of-horus` is installed and prints the install commands if it is not (it runs none);
+2. copies a notes-vault memory (an ICARUS index, global rules, agent notes and a project template) into a folder you choose;
+3. offers to append matching working rules to `~/.claude/CLAUDE.md`.
 
 It asks before every write, skips existing files unless you say otherwise, and never installs plugins or changes settings itself.
 
@@ -102,39 +113,26 @@ claude plugin marketplace update eyes-of-horus
 claude plugin update eyes-of-horus@eyes-of-horus
 ```
 
-Installed through `horus-kit`? The same two commands update the mod. In the desktop app, open Plugins and update `eyes-of-horus` there, or remove and add it again. `claude plugin list` shows the installed version.
+Installed through `horus-kit`? The same two commands update the mod, and `claude plugin update horus-kit@eyes-of-horus` updates the kit. In the desktop app, open Plugins and update `eyes-of-horus` there, or remove and add it again. `claude plugin list` shows the installed version.
+
+### Upgrading from 0.2.x
+
+- The gods are now the plugin's own agents. The previously bundled workflow plugins are no longer needed, and you can uninstall them if nothing else of yours uses them.
+- Agents from other plugins are drawn as ordinary workers.
+- The level buttons on the dashboard band are gone.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
+| `/eyes-of-horus:horus-flow <task>` | Plans a task, delegates it to the five god agents and checks their work. |
 | `/voiceover [on\|off\|test]` | Voice-over on or off, or speak one test line. |
 | `/horus-eye` | Says what the eye is doing, the size the plugin asked for (region, frame, `/horus-fit` percent) and the last drawing fault, if any. Paste it into a bug report. |
-| `/horus-doctor` | One line per part: surfaces, panes, the ponytail flag, motion, stored counts, and whether a plugin can call TaskStop (a harmless probe). |
+| `/horus-doctor` | One line per part: surfaces, panes, motion, stored counts, and whether a plugin can call TaskStop (a harmless probe). |
 | `/temple` | Opens the Temple pane. |
 | `/horus-motion [on\|off]` | The mod's animations on or off; no argument toggles. On by default. |
 | `/horus-fit [0-40]` | Percent of the eye's width to leave free. 0 (the default) is full size. If the eye's rows wrap onto a second line in your desktop font, try `/horus-fit 20`. Saved across sessions. |
 | `/horus-kit:setup` | The kit's guided setup (horus-kit only). |
-
-## Optional extras
-
-None of these is needed. Add the marketplace, then install the plugin from it (`claude plugin marketplace list` or the `/plugin` browser shows its name):
-
-```
-claude plugin marketplace add DietrichGebert/ponytail                       # ponytail: lazy senior dev mode
-claude plugin marketplace add hellosverre/claude-skins                      # skins: transcript skins
-claude plugin marketplace add karanb192/claude-code-mods                    # cache-tax: prompt-cache cost mod
-claude plugin marketplace add gamedev-skills/awesome-gamedev-agent-skills   # gamedev: game development skills
-```
-
-The dashboard's ponytail level buttons run ponytail's own command, so they need ponytail installed.
-
-## Credits
-
-- savvy-flow and savvy-progress are part of [JohnnyVizz's claude-kit](https://github.com/JohnnyVizz/claude-kit).
-- ponytail is [DietrichGebert's](https://github.com/DietrichGebert/ponytail).
-
-horus-kit only references these plugins; it does not copy their code.
 
 ## Limits
 
@@ -150,10 +148,10 @@ horus-kit only references these plugins; it does not copy their code.
 ## Privacy and safety
 
 - No network calls and no shell commands.
-- The only file it reads is ponytail's flag file (`.ponytail-active`) in your Claude config folder.
+- It reads no files.
 - Log labels are cleaned of control characters, and credentials (`token=`, `Bearer ...`, `user:pass@`) are masked. The log shows a tool's name and description only for shell tools.
 - The log for a session is saved in the app's plugin store: the newest 100 entries, for the last 5 sessions, so `claude --resume` brings it back.
-- Every savvy-flow agent (`savvy-*`) gets a short "terse answers" line added to its prompt. Other agents' prompts are left alone.
+- Each of the plugin's own five agents (`eyes-of-horus:ra`, `:anubis`, `:horus`, `:thoth` and `:bastet`) gets a short line added to its prompt asking for terse answers and step reports. Other agents' prompts are left alone.
 
 ## Develop
 

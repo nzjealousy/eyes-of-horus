@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { GOD_H, GOD_TIERS, GOD_W, godGlyph, godName, godSvg, POSE_H, POSE_W, poseSvg, slaveKey } from '../hooks/gods'
+import { GOD_H, GOD_TIERS, GOD_W, godGlyph, godName, godSvg, POSE_H, POSE_W, poseSvg, slaveKey, tierOf } from '../hooks/gods'
 
 // Tags open and close in order (the CSS is skipped), and every attribute holds only finite numbers, colours or names.
 const checkSvg = (svg: string, W = GOD_W, H = GOD_H): void => {
@@ -43,6 +43,14 @@ test('every tier has a named god, a one-code-point glyph and a well-formed SVG u
   }
   expect(svgs.size).toBe(GOD_TIERS.length)
   expect(new Set(GOD_TIERS.map(godGlyph)).size).toBe(GOD_TIERS.length)
+})
+
+test("only the plugin's own agent types have a tier", () => {
+  expect(['ra', 'anubis', 'horus', 'thoth', 'bastet'].map(god => tierOf(`eyes-of-horus:${god}`))).toEqual([...GOD_TIERS])
+  // The old plugin's types, spelled in two parts so that its name stays out of this repo's code.
+  const old = GOD_TIERS.flatMap(t => [`${'sav' + 'vy'}-${t}`, `${'sav' + 'vy'}-flow:${'sav' + 'vy'}-${t}`])
+  for (const type of [...old, 'horus', 'heavy', 'other:horus', 'x:eyes-of-horus:horus', 'eyes-of-horus:careful', 'eyes-of-horus:set', 'eyes-of-horus:', 'Explore', ''])
+    expect(tierOf(type)).toBeUndefined()
 })
 
 test('an unknown tier falls back to Set', async () => {

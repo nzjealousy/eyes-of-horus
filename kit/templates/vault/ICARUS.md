@@ -7,11 +7,11 @@ Owner: <USER>. Vault folder: <VAULT>.
 ## Global rules ([[Rules]])
 ## Agents (global rules, children of ICARUS)
 - [[Agents/Orchestrator]]
-- [[Agents/savvy-heavy]]
-- [[Agents/savvy-careful]]
-- [[Agents/savvy-medium]]
-- [[Agents/savvy-light]]
-- [[Agents/savvy-fable]]
+- [[Agents/anubis]]
+- [[Agents/horus]]
+- [[Agents/thoth]]
+- [[Agents/bastet]]
+- [[Agents/ra]]
 ## Projects
 - [[Projects/_Template/Overview|_Template]]: copy this folder for each new project. Notes: [[Projects/_Template/Tasks-ToDo]], [[Projects/_Template/Tasks-Done]], [[Projects/_Template/Rules]], per-agent rules in Projects/_Template/Agents/.
 

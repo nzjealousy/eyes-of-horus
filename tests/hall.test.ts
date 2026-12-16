@@ -16,7 +16,8 @@ import {
   toggleTurn,
 } from '../hooks/hall'
 import type { HallHead, HallLine } from '../hooks/hall'
-import { roster, tierOf } from '../hooks/pane'
+import { tierOf } from '../hooks/gods'
+import { roster } from '../hooks/pane'
 
 const E = (id: string, turn: number, kind: HorusLogEntry['kind'], at: number, extra: Partial<HorusLogEntry> = {}): HorusLogEntry => ({
   id,
@@ -159,9 +160,9 @@ test('temple: no agents leaves every member idle in roster order, no chambers', 
 })
 
 test('temple: a running god gets a chamber and leaves the idle list; two of one type get two chambers, newest first', async () => {
-  const one = temple([A('g1', 'savvy-flow:savvy-careful', { startedAt: 5, tokens: 1200, steps: { done: 1, total: 4, note: 'tests' } })])
+  const one = temple([A('g1', 'eyes-of-horus:horus', { startedAt: 5, tokens: 1200, steps: { done: 1, total: 4, note: 'tests' } })])
   expect(one.chambers).toEqual([
-    { id: 'g1', key: 'careful', type: 'savvy-flow:savvy-careful', tier: 'careful', title: 'g1', steps: { done: 1, total: 4, note: 'tests' }, startedAt: 5, tokens: 1200 },
+    { id: 'g1', key: 'careful', type: 'eyes-of-horus:horus', tier: 'careful', title: 'g1', steps: { done: 1, total: 4, note: 'tests' }, startedAt: 5, tokens: 1200 },
   ])
   expect(keys(one.hall.idle).includes('careful')).toBe(false)
   expect(keys(one.hall.idle).includes('medium')).toBe(true)
@@ -174,11 +175,11 @@ test('temple: a running god gets a chamber and leaves the idle list; two of one 
 })
 
 test('temple: a finished agent celebrates for celebrateMs then stands idle; a failed one is flagged', async () => {
-  const done = [A('d1', 'savvy-medium', { status: 'done', endedAt: 95_000 }), A('f1', 'Plan', { status: 'failed', endedAt: 99_000 })]
+  const done = [A('d1', 'eyes-of-horus:thoth', { status: 'done', endedAt: 95_000 }), A('f1', 'Plan', { status: 'failed', endedAt: 99_000 })]
   const now = temple(done, 100_000)
   expect(now.hall.celebrating).toEqual([
     { id: 'f1', key: 'slave:Plan', type: 'Plan', title: 'f1', failed: true },
-    { id: 'd1', key: 'medium', type: 'savvy-medium', tier: 'medium', title: 'd1', failed: false },
+    { id: 'd1', key: 'medium', type: 'eyes-of-horus:thoth', tier: 'medium', title: 'd1', failed: false },
   ])
   expect(keys(now.hall.idle).some(k => k === 'medium' || k === 'slave:Plan')).toBe(false)
   expect(now.chambers).toEqual([])

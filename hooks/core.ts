@@ -1,14 +1,13 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, On, SessionContextUsage, SessionCost } from 'claude-code'
+import type { EngineInterface, On, SessionContextUsage, SessionCost, ToolSpec } from 'claude-code'
 
-import { GOD_TIERS } from './gods'
+import { GOD_TIERS, godId, tierOf, tierOfGod } from './gods'
 import type {
   HorusAgent,
   HorusInflight,
   HorusLogEntry,
   HorusLogKind,
   HorusPhase,
-  HorusPonytailLevel,
   HorusProgress,
   HorusUsage,
 } from '../types'
@@ -24,7 +23,6 @@ export const terminalBusy = atom({ plugin: 'eyes-of-horus', key: 'terminalBusy' 
 export const agents = atom({ plugin: 'eyes-of-horus', key: 'agents' } as const, [], { shape: 'agents-2' })
 // progress-2: gained finishedAt; progress-1 values read as absent.
 export const progress = atom({ plugin: 'eyes-of-horus', key: 'progress' } as const, null, { shape: 'progress-2' })
-export const ponytail = atom({ plugin: 'eyes-of-horus', key: 'ponytail' } as const, { level: 'off' }, { shape: 'ponytail-1' })
 export const usage = atom(
   { plugin: 'eyes-of-horus', key: 'usage' } as const,
   { contextPct: 0, contextUsed: 0, contextMax: 0, tokensTotal: 0, costUsd: 0, agentTimeMs: 0, turns: 0 },
@@ -65,14 +63,15 @@ const STORED_SESSIONS = 5
 const STORED_ENTRIES = 100 // only the newest entries are saved: about a quarter of the cap, so each write stays small
 const AGENT_TOOL_CAP = 30
 const SHELLS = ['Bash', 'PowerShell']
-const LEVELS: readonly HorusPonytailLevel[] = ['off', 'lite', 'full', 'ultra']
-const PROGRESS_TOOL = 'mcp__savvy-progress__progress'
-const STEP_TOOL = 'mcp__savvy-progress__step'
-// Prepended to every subagent prompt so agents read and answer tersely (the caveman skill's rules, inline:
-// a subagent may not have the Skill tool).
-export const CAVEMAN =
-  'Caveman mode: terse. Answer first, no filler, no pleasantries, no restating the task. ' +
-  'Keep every technical fact; code, paths, commands, numbers and errors exact. Final report: shortest form that is complete.\n\n'
+// The engine names a plugin's tool `mcp__<plugin>__<name>`.
+const PROGRESS_TOOL = 'mcp__eyes-of-horus__progress'
+const STEP_TOOL = 'mcp__eyes-of-horus__step'
+// Prepended to the prompts of the plugin's own agents so they answer tersely (inline: a subagent may not have the Skill tool).
+export const TERSE =
+  'Be terse. Answer first, no filler, no pleasantries, no restating the task. ' +
+  'Keep every technical fact; code, paths, commands, numbers and errors exact. Final report: shortest form that is complete. ' +
+  // Agents skip `step` when only their agent file asks for it, so the brief does too.
+  `Report your progress with ${STEP_TOOL}: first with done 0 and your total, then after each step, the last one included.\n\n`
 const BLANK: HorusProgress = { title: '', total: 0, done: 0, phase: '', finished: false, tasks: [] }
 
 type $ = EngineInterface
@@ -99,9 +98,59 @@ const label = (v: unknown, max = 200) => {
 // A count from model-written input: a whole number in 0..max, else absent.
 const count = (v: unknown, max: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(0, Math.trunc(v))) : undefined)
 const MAX_TASKS = 50
-const isSavvy = (type: string) => /(?:^|:)savvy-[a-z]+$/.test(type)
 
-// A savvy-progress call's input (model-written, unvalidated) merged over what stands; fields left out keep their value.
+// The plugin's two tools, as the model reads them. isDeferred false lists them up front instead of behind ToolSearch.
+const TOOLS: readonly ToolSpec[] = [
+  {
+    name: 'progress',
+    description:
+      'Show how a multi-agent job stands, in the bar above the prompt and the Gods pane. Main session only; a subagent reports with `step`. ' +
+      'Call it when the plan is set (title, total, phase, tasks), when an agent\'s work is accepted (done), when the phase changes, ' +
+      'and at the end (finished: true). A field you leave out keeps its value; a new title starts a new job.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'The job in a few words.' },
+        total: { type: 'integer', minimum: 0, description: 'How many tasks are planned.' },
+        done: { type: 'integer', minimum: 0, description: 'How many tasks are accepted so far.' },
+        phase: { type: 'string', description: 'One word for the current stage, such as plan, delegate or review.' },
+        finished: { type: 'boolean', description: 'True when the whole job is over.' },
+        tasks: {
+          type: 'array',
+          description: 'Every planned task, in order; the first is number 1. Sending it replaces the list.',
+          items: {
+            type: 'object',
+            properties: {
+              title: { type: 'string', description: 'Use the same text as the `description` of the Agent call that runs the task: that is how the two are matched.' },
+              agent: { type: 'string', enum: GOD_TIERS.map(godId), description: 'The god that will do it.' },
+              after: { type: 'array', items: { type: 'integer', minimum: 1 }, description: 'Numbers of the tasks that must end first.' },
+            },
+            required: ['title', 'agent'],
+          },
+        },
+      },
+    },
+    isDeferred: false,
+  },
+  {
+    name: 'step',
+    description:
+      'For a subagent: show how far your own task is, as a bar on your card. Call it once your steps are planned (done: 0, total), ' +
+      'then each time one is finished. It changes nothing else.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        done: { type: 'integer', minimum: 0, description: 'Steps finished so far.' },
+        total: { type: 'integer', minimum: 1, description: 'Steps planned in all.' },
+        note: { type: 'string', description: 'What you are doing now, in a few words.' },
+      },
+      required: ['done'],
+    },
+    isDeferred: false,
+  },
+]
+
+// A `progress` call's input (model-written, unvalidated) merged over what stands; fields left out keep their value.
 // `now` stamps finishedAt when the flow turns finished; a flow already finished keeps its stamp.
 export function mergeProgress(prev: HorusProgress | null, input: Readonly<Record<string, unknown>>, now = 0): HorusProgress {
   const title = label(input.title)
@@ -110,15 +159,12 @@ export function mergeProgress(prev: HorusProgress | null, input: Readonly<Record
     ? input.tasks
         .filter((t): t is Record<string, unknown> => typeof t === 'object' && t !== null && typeof t.title === 'string')
         .slice(0, MAX_TASKS)
-        .map(t => {
-          const tier = str(t.tier)
-          return {
-            title: label(t.title) as string,
-            tier: (GOD_TIERS as readonly string[]).includes(tier ?? '') ? (tier as string) : 'medium',
-            after: Array.isArray(t.after) ? t.after.filter((n): n is number => typeof n === 'number').slice(0, MAX_TASKS) : [],
-            status: 'pending' as const,
-          }
-        })
+        .map(t => ({
+          title: label(t.title) as string,
+          tier: tierOfGod(str(t.agent) ?? '') ?? 'medium',
+          after: Array.isArray(t.after) ? t.after.filter((n): n is number => typeof n === 'number').slice(0, MAX_TASKS) : [],
+          status: 'pending' as const,
+        }))
     : base.tasks
   const finished = typeof input.finished === 'boolean' ? input.finished : base.finished
   return {
@@ -132,7 +178,7 @@ export function mergeProgress(prev: HorusProgress | null, input: Readonly<Record
   }
 }
 
-// A task's status is its newest agent's: savvy-flow delegates each task with the task's title as the Agent description.
+// A task's status is its newest agent's: each task is delegated with the task's title as the Agent description.
 export const withStatus = (p: HorusProgress, list: readonly HorusAgent[]): HorusProgress => ({
   ...p,
   tasks: p.tasks.map(t => ({ ...t, status: list.findLast(a => a.title === t.title)?.status ?? 'pending' })),
@@ -214,19 +260,6 @@ async function saveContext($: $, context: SessionContextUsage, cost?: SessionCos
   }))
 }
 
-// ponytail keeps its live level in a flag file its own hooks write; absent = off.
-// shortcut: the shared flag (last switch in any session wins), not ponytail's per-project sha256 flag; read that if two repos diverge.
-async function refreshPonytail($: $) {
-  const home = (await $.env.get('HOME')) ?? (await $.env.get('USERPROFILE'))
-  const dir = (await $.env.get('CLAUDE_CONFIG_DIR')) ?? `${home}/.claude`
-  const raw = await $.fs.read(`${dir}/.ponytail-active`).then(
-    t => t.trim(),
-    () => 'off',
-  )
-  const level = LEVELS.find(l => l === raw) ?? 'off'
-  if ((await read($, ponytail)).level !== level) await update($, ponytail, () => ({ level }))
-}
-
 // The log's copy in $.store under `log:<session id>`; `logs` lists the ids kept, oldest first.
 async function storeLog($: $) {
   const log = await read($, sessionLog)
@@ -264,8 +297,8 @@ function toolLabel(tool: string, args: Readonly<Record<string, unknown>>) {
 export const registerCore = (on: On) => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
+    for (const tool of TOOLS) await safe(() => $.tool.register(tool))
     await safe(async () => {
-      await refreshPonytail($)
       const u = await $.session.usage().catch(() => undefined)
       if (u) {
         await saveContext($, u.context, u.cost)
@@ -295,6 +328,31 @@ export const registerCore = (on: On) => {
       if (text !== '' && !text.startsWith('<')) await log($, 'prompt', firstLine(text))
     })
     return next(e)
+  })
+
+  // The plugin answers its own two tools here, ahead of the hook below (registered first is outermost) and without
+  // calling `next`: they are no work of the loop, so they reach neither the log nor `track`.
+  on('tool.call', { tool: PROGRESS_TOOL }, async ($, e) => {
+    if (e.agentId !== undefined) return { result: 'ignored: only the main session reports progress; a subagent reports its own with `step`' }
+    const list = await read($, agents)
+    const at = await $.clock.now()
+    const p = await update($, progress, prev => withStatus(mergeProgress(prev, e as unknown as Record<string, unknown>, at), list))
+    await setPhase($, 'thinking', from => from === 'outputting') // the model goes on after the call
+    return { result: p?.finished ? 'ok: finished' : `ok: ${p?.done}/${p?.total}` }
+  })
+
+  // A worker's own steps: its card's progress bar.
+  on('tool.call', { tool: STEP_TOOL }, async ($, e) => {
+    const { agentId, ...input } = e as unknown as { agentId?: string } & Record<string, unknown>
+    if (agentId === undefined) return { result: 'ignored: only a subagent reports steps; the main session uses `progress`' }
+    const list = await update($, agents, all =>
+      all.map(a => {
+        if (a.id !== agentId) return a
+        const prev = a.steps ?? { done: 0, total: 0, note: '' }
+        return { ...a, steps: { done: count(input.done, 1000) ?? prev.done, total: count(input.total, 1000) ?? prev.total, note: label(input.note) ?? prev.note } }
+      }),
+    )
+    return { result: list.some(a => a.id === agentId) ? 'ok' : 'ignored: this agent has no card' }
   })
 
   on('tool.call', async ($, e, next) => {
@@ -329,43 +387,18 @@ export const registerCore = (on: On) => {
   })
 
   on('agent.spawn', async ($, e, next) => {
-    // Only savvy-flow workers get the terse prefix; other plugins' agents (reviewers, general-purpose) keep their prompt.
-    const prompt = !isSavvy(String(e.subagentType)) || e.prompt.startsWith(CAVEMAN) ? e.prompt : CAVEMAN + e.prompt
+    // Only the plugin's own agents get the terse prefix; others (reviewers, general-purpose) keep their prompt.
+    const prompt = tierOf(String(e.subagentType)) === undefined || e.prompt.startsWith(TERSE) ? e.prompt : TERSE + e.prompt
     const spawned = await next({ ...e, prompt })
     const id = spawned.agentId
     if (id !== undefined) await safe(() => addAgent($, id, e.subagentType, e.description))
     return spawned
   })
 
-  // Every hook hears each response row (an answer without `next` cannot refuse one), so this sees savvy-progress calls
-  // whichever plugin sits outermost on tool.call. Rows land per finished block, not per streamed token.
   on('session.append', { door: 'response' }, async ($, e, next) => {
     await safe(async () => {
-      const agentId = e.agentId
-      if (agentId !== undefined) {
-        // A worker's own savvy-progress `step` call: its card's progress bar.
-        for (const b of e.message.content) {
-          if (b.type !== 'tool_use' || b.name !== STEP_TOOL || typeof b.input !== 'object' || b.input === null) continue
-          const input = b.input as Record<string, unknown>
-          await saveAgents($, list =>
-            list.map(a => {
-              if (a.id !== agentId) return a
-              const prev = a.steps ?? { done: 0, total: 0, note: '' }
-              return { ...a, steps: { done: count(input.done, 1000) ?? prev.done, total: count(input.total, 1000) ?? prev.total, note: label(input.note) ?? prev.note } }
-            }),
-          )
-        }
-      } else {
-        const blocks = e.message.content
-        if (blocks.some(b => b.type === 'text' && str(b.text)?.trim())) await setPhase($, 'outputting', from => from !== 'idle')
-        for (const b of blocks) {
-          if (b.type !== 'tool_use' || b.name !== PROGRESS_TOOL || typeof b.input !== 'object' || b.input === null) continue
-          const input = b.input as Record<string, unknown>
-          const list = await read($, agents)
-          const at = await $.clock.now()
-          await update($, progress, prev => withStatus(mergeProgress(prev, input, at), list))
-        }
-      }
+      if (e.agentId === undefined && e.message.content.some(b => b.type === 'text' && str(b.text)?.trim()))
+        await setPhase($, 'outputting', from => from !== 'idle')
     })
     return next(e)
   })
@@ -402,7 +435,6 @@ export const registerCore = (on: On) => {
       const turns = await $.session.turns()
       await update($, usage, u => ({ ...u, tokensTotal: u.tokensTotal + tokens, agentTimeMs: u.agentTimeMs + e.durationMs, turns }))
       if (e.answer.trim() !== '') await log($, 'reply', firstLine(e.answer))
-      await refreshPonytail($)
     })
     if (e.agentId === undefined) await safe(() => storeLog($))
     return next(e)
@@ -435,12 +467,5 @@ export const registerCore = (on: On) => {
   on('session.measure', async ($, e, next) => {
     await safe(() => saveContext($, e.context, e.cost))
     return next(e)
-  })
-
-  // `/ponytail <level>` (typed, or a plugin's $.command.run) writes the flag before the command runs.
-  on('command.run', { command: ['ponytail', 'ponytail:ponytail'] }, async ($, e, next) => {
-    const ran = await next(e)
-    await safe(() => refreshPonytail($))
-    return ran
   })
 }

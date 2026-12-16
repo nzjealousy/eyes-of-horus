@@ -1,4 +1,4 @@
-// Pixel-art Egyptian gods, one per savvy-flow tier: a 24x32 grid emitted as an SVG fragment.
+// Pixel-art Egyptian gods, one per agent tier: a 24x32 grid emitted as an SVG fragment.
 // Every god faces right in the Egyptian striding pose: animal head, broad collar, kilt, a staff
 // in the front hand and an ankh (or sistrum) in the back one. Pure strings, no engine imports.
 import { motionCss } from './motion'
@@ -10,6 +10,11 @@ export const GOD_H = 32
 
 const NAMES = new Map([['fable', 'Ra'], ['heavy', 'Anubis'], ['careful', 'Horus'], ['medium', 'Thoth'], ['light', 'Bastet']])
 export const godName = (tier: string): string => NAMES.get(tier) ?? 'Set'
+/** A god as the plugin's agents and the `progress` tool spell them: `ra`, `anubis`, `horus`, `thoth`, `bastet`. */
+export const godId = (tier: string): string => godName(tier).toLowerCase()
+export const tierOfGod = (id: string): string | undefined => GOD_TIERS.find(t => godId(t) === id)
+/** `eyes-of-horus:horus` -> `careful`; only the plugin's own agents have a tier. */
+export const tierOf = (type: string): string | undefined => (type.startsWith('eyes-of-horus:') ? tierOfGod(type.slice('eyes-of-horus:'.length)) : undefined)
 
 // Gardiner signs: N5 sun, E17 jackal, G5 falcon, G26a ibis, E13 cat, E20 Set-animal. One code point each;
 // terminals count it as one cell (East Asian Width N) but most fonts draw it wider, so follow it with a space.

@@ -67,7 +67,7 @@ const FEED: Feed = { older: 0, items: [item('1', 'Read · pane.tsx'), item('2', 
 const ROOM: Room = {
   id: 'a1',
   key: 'careful',
-  type: 'savvy-flow:savvy-careful',
+  type: 'eyes-of-horus:horus',
   tier: 'careful',
   title: 'Build the "Temple" & <more>',
   status: 'running',
@@ -259,7 +259,7 @@ test('overview with everyone idle: the hall holds every god and worker, no chamb
 })
 
 const WORK = {
-  agents: [A('a1', 'savvy-flow:savvy-careful', { title: 'Build the Temple', tokens: 5000, steps: { done: 2, total: 4, note: 'tests' } }), A('a2', 'Explore', { status: 'done', endedAt: 4000 })],
+  agents: [A('a1', 'eyes-of-horus:horus', { title: 'Build the Temple', tokens: 5000, steps: { done: 2, total: 4, note: 'tests' } }), A('a2', 'Explore', { status: 'done', endedAt: 4000 })],
   sessionLog: [
     { id: 'agent:a1', at: 1000, kind: 'agent', label: 'Build the Temple', turn: 1, status: 'running', agentId: 'a1' },
     TOOL('t1', 'a1', 'Read · pane.tsx'),
@@ -352,7 +352,7 @@ test('terminal cells: wide (CJK) and emoji glyphs take two, combining marks none
 
 test('a CJK and emoji chamber title and feed keep every terminal room row exactly the pane width', async ($, on) => {
   seed(on, {
-    agents: [A('a1', 'savvy-flow:savvy-careful', { title: '神殿を建てる 🚀 and then a much longer tail of words' })],
+    agents: [A('a1', 'eyes-of-horus:horus', { title: '神殿を建てる 🚀 and then a much longer tail of words' })],
     sessionLog: [TOOL('t1', 'a1', 'Read · 中文のファイル名がとても長い場合.md 🚀🚀🚀🚀'), TOOL('t2', 'a1', 'Edit · ok')],
   })
   for (const columns of [30, 40, 60]) {
@@ -407,7 +407,7 @@ test('more than eight working: eight chambers, the rest counted', async ($, on) 
 
 test('a finished agent celebrates in the hall (a failed one stands grey), then stands idle once the window has passed', async ($, on) => {
   const { clock } = seed(on, {
-    agents: [A('d1', 'savvy-medium', { title: 'Wrote it', status: 'done', endedAt: 64_000 }), A('f1', 'Plan', { title: 'Broke it', status: 'failed', endedAt: 65_000 })],
+    agents: [A('d1', 'eyes-of-horus:thoth', { title: 'Wrote it', status: 'done', endedAt: 64_000 }), A('f1', 'Plan', { title: 'Broke it', status: 'failed', endedAt: 65_000 })],
   })
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...TEMPLE, surface })
@@ -435,8 +435,6 @@ test('a finished agent celebrates in the hall (a failed one stands grey), then s
 
 test('an agent finishing schedules the redraw that ends its celebration; a main turn does not', async ($, on) => {
   const { clock } = seed(on, {})
-  mock.env(on, { HOME: '/home/u' })
-  on('fs.read', () => ({ deny: 'ENOENT' }))
   on('session.turns', () => ({ value: 1 }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('ui.place', () => ({ value: { isPlaced: true, requestId: 'r' } }))
@@ -682,9 +680,7 @@ test('session start registers /temple and does not open the Temple', async ($, o
     return { value: { command: e.name } }
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  mock.env(on, { HOME: '/home/u' })
   mock.clock(on, { now: 1 })
-  on('fs.read', () => ({ deny: 'ENOENT' }))
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1 }, rateLimits: [] } }))
   on('session.messages', () => ({ value: [] }))
   on('ui.place', () => ({ value: { isPlaced: true, requestId: 'r' } }))

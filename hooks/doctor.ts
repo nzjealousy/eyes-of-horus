@@ -7,7 +7,6 @@ import type { On } from 'claude-code'
 import * as core from './core'
 
 // Restated with their literal refs (validate's scan needs them in the file that reads them); values live in core.
-const ponytail = atom({ plugin: 'eyes-of-horus', key: 'ponytail' } as const, core.ponytail.initial, { shape: core.ponytail.shape! })
 const sessionLog = atom({ plugin: 'eyes-of-horus', key: 'sessionLog' } as const, core.sessionLog.initial, { shape: core.sessionLog.shape! })
 const agents = atom({ plugin: 'eyes-of-horus', key: 'agents' } as const, core.agents.initial, { shape: core.agents.shape! })
 const progress = atom({ plugin: 'eyes-of-horus', key: 'progress' } as const, core.progress.initial, { shape: core.progress.shape! })
@@ -99,7 +98,6 @@ export const registerDoctor = (on: On) => {
         const panes = await $.ui.panes()
         return PANES.map(id => `${id} ${paneState(panes, id)}`).join('; ')
       }),
-      check('Ponytail flag', async () => (await read($, ponytail)).level),
       check('Motion', async () => ((await read($, motion)) ? 'on' : 'off (/horus-motion on)')),
       check('Eye width free', async () => `${await read($, fitSlack)}% (/horus-fit 0-${MAX_FIT}; raise it if the eye's rows wrap)`),
       check('Log entries', async () => String((await read($, sessionLog)).length)),

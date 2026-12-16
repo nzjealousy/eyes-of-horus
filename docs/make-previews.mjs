@@ -2,10 +2,10 @@
 // Run from the repo root:
 //   deno run --config docs/previews.json --sloppy-imports --allow-read --allow-write=docs/img docs/make-previews.mjs
 // (the config maps the engine's 'claude-code' module to docs/claude-code-stub.mjs). Not part of the plugin or its tests.
-import { GOD_TIERS, godName, POSE_H, POSE_W, poseSvg, slaveKey } from '../hooks/gods.ts'
+import { GOD_TIERS, godName, POSE_H, POSE_W, poseSvg, slaveKey, tierOf } from '../hooks/gods.ts'
 import { hallLines, headLabel, nowLine, FILTER_LABEL, HALL_FILTERS } from '../hooks/hall.ts'
 import { agentFeed } from '../hooks/hall.ts'
-import { agentSvg, buildCards, CARD_H, GLYPH, HEAD_H, headerSvg, KIND, ROW_H, rowSvg, SLAVE_COLOR, STATUS_COLOR, tierColorOf, tierOf, shortType, trunc, xml } from '../hooks/pane.tsx'
+import { agentSvg, buildCards, CARD_H, GLYPH, HEAD_H, headerSvg, KIND, ROW_H, rowSvg, SLAVE_COLOR, STATUS_COLOR, tierColorOf, shortType, trunc, xml } from '../hooks/pane.tsx'
 import { hallSvg, roomSvg, TEMPLE_HEAD_H, templeHeadSvg } from '../hooks/temple.tsx'
 import { fmtElapsed } from '../hooks/clients/agent-clock.tsx'
 import { advance, frame, H as EYE_H, init, MARGIN, PAD_BOTTOM, PAD_TOP, W as EYE_W } from '../hooks/clients/eye-view.tsx'
@@ -43,9 +43,9 @@ const agent = (id, type, title, status, startS, endS, extra = {}) => ({
   id, type, title, status, startedAt: NOW - s(startS), ...(endS === undefined ? {} : { endedAt: NOW - s(endS) }), ...extra,
 })
 const AGENTS = [
-  agent('a1', 'savvy-flow:savvy-heavy', 'Refactor the parser', 'running', 83, undefined, { tokens: 41200, steps: { done: 3, total: 5, note: 'Splitting the tokenizer' } }),
+  agent('a1', 'eyes-of-horus:anubis', 'Refactor the parser', 'running', 83, undefined, { tokens: 41200, steps: { done: 3, total: 5, note: 'Splitting the tokenizer' } }),
   agent('a2', 'Explore', 'Find every caller of parse()', 'running', 31),
-  agent('a3', 'savvy-flow:savvy-medium', 'Write tests', 'done', 240, 4, { tokens: 18900, steps: { done: 4, total: 4, note: 'All green' } }),
+  agent('a3', 'eyes-of-horus:thoth', 'Write tests', 'done', 240, 4, { tokens: 18900, steps: { done: 4, total: 4, note: 'All green' } }),
 ]
 const entry = (id, turn, kind, label, atS, endS, status, agentId) => ({
   id, turn, kind, label, at: NOW - s(atS), ...(endS === undefined ? {} : { endedAt: NOW - s(endS) }), ...(status ? { status } : {}), ...(agentId ? { agentId } : {}),
@@ -95,7 +95,7 @@ const TRADES = [['general-purpose', 'hammer'], ['Explore', 'torch'], ['Plan', 's
       `<text x="${x + cw / 2}" y="${y + POSE_H * scale + 37}" font-family="${FONT}" font-size="11" fill="${T.dim}" text-anchor="middle">${xml(sub)}</text>`
     )
   }
-  const gods = GOD_TIERS.map((t, i) => cell(t, godName(t), `savvy-${t}`, tierColorOf(t), i, 0))
+  const gods = GOD_TIERS.map((t, i) => cell(t, godName(t), t, tierColorOf(t), i, 0))
   const slaves = TRADES.map(([type, tool], i) => cell(slaveKey(type), type, tool, SLAVE_COLOR, i, 1))
   await write('sprites.svg', doc(W, 24 + 2 * ch, gods.join('') + slaves.join('')))
 }

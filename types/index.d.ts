@@ -10,7 +10,7 @@ export type HorusAgent = {
   startedAt: number
   endedAt?: number
   tokens?: number
-  /** The agent's own savvy-progress `step` report, when it sends one. */
+  /** The agent's own `step` report, when it sends one. */
   steps?: { done: number; total: number; note: string }
   /** The agent's final answer, cleaned, redacted and cut to 400 characters; absent until it ends with one. */
   report?: string
@@ -18,7 +18,7 @@ export type HorusAgent = {
 
 export type HorusTaskStatus = 'pending' | HorusAgentStatus
 
-/** A savvy-flow task; `status` comes from the newest agent whose title equals the task's. */
+/** A task of the reported flow; `status` comes from the newest agent whose title equals the task's. */
 export type HorusTask = {
   title: string
   tier: string
@@ -36,10 +36,6 @@ export type HorusProgress = {
   /** When `finished` last became true (`$.clock.now()`); absent while not finished. */
   finishedAt?: number
 }
-
-export type HorusPonytailLevel = 'off' | 'lite' | 'full' | 'ultra'
-
-export type HorusPonytail = { level: HorusPonytailLevel }
 
 export type HorusUsage = {
   contextPct: number
@@ -94,7 +90,6 @@ declare module 'claude-code' {
       tail: number
       agents: Shaped<HorusAgent[]>
       progress: Shaped<HorusProgress | null>
-      ponytail: Shaped<HorusPonytail>
       usage: Shaped<HorusUsage>
       terminalBusy: boolean
       /** Written by the eye/orb (T2) only. */

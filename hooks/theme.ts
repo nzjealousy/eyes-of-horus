@@ -23,7 +23,7 @@ export const lapis = purple
 export const lapisDim = purpleDim
 export const cyan = aqua
 
-// savvy-flow tier -> colour; unknown tiers fall back to `dim` at the call site.
+// Agent tier -> colour; unknown tiers fall back to `dim` at the call site.
 export const tierColor: Record<string, string> = {
   fable: '#c084fc',
   heavy: '#f6d77a',

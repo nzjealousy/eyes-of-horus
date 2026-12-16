@@ -2,11 +2,10 @@ import type { Atom, On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
 import {
-  CAVEMAN,
+  TERSE,
   mergeProgress,
   agents,
   phase,
-  ponytail,
   progress,
   sessionLog,
   tail,
@@ -19,7 +18,7 @@ import type { HorusLogEntry } from '../types'
 
 // Nothing sits beneath the plugin: these hooks stand for the engine. A test's own hook may not read `$.state`,
 // so the state is read off the writes passing down to the kit; `inTool` records it as each tool ran.
-function engine(on: On, flag: string | null = 'lite\n', failKey?: string) {
+function engine(on: On, failKey?: string) {
   const written: Record<string, unknown> = {}
   const val = <T>(a: Atom<T>): T => (a.ref.key in written ? written[a.ref.key] : a.initial) as T
   const peek = () => ({
@@ -30,7 +29,6 @@ function engine(on: On, flag: string | null = 'lite\n', failKey?: string) {
     terminalBusy: val(terminalBusy),
     agents: val(agents),
     progress: val(progress),
-    ponytail: val(ponytail),
     usage: val(usage),
     sessionLog: val(sessionLog),
   })
@@ -43,7 +41,6 @@ function engine(on: On, flag: string | null = 'lite\n', failKey?: string) {
     return next(e)
   })
   const clock = mock.clock(on, { now: 1000 })
-  mock.env(on, { HOME: '/home/u' })
   on('tool.call', async (_, e) => {
     inTool.push(peek())
     // Test-only tool names outside the typed union: compared as strings.
@@ -51,7 +48,6 @@ function engine(on: On, flag: string | null = 'lite\n', failKey?: string) {
     if (String(e.tool) === 'Boom') throw new Error('tool blew up')
     return { result: {} }
   })
-  on('fs.read', () => (flag === null ? { deny: 'ENOENT' } : { value: flag }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.usage', () => ({
     value: { startedAt: 0, context: { window: 200000, tokens: 50000 }, rateLimits: [], cost: { usd: 1.5 } },
@@ -71,7 +67,7 @@ function engine(on: On, flag: string | null = 'lite\n', failKey?: string) {
 // The typed tool-call union is too deep for tsc (TS2589); the call itself is plain.
 const callTool = ($: { tool: { call: unknown } }, input: object) => (($.tool.call as (i: object) => Promise<unknown>)(input))
 
-// What the engine beneath was asked to spawn with: the mod prefixes every prompt with the caveman rules.
+// What the engine beneath was asked to spawn with: the mod prefixes its own agents' prompts with TERSE.
 const spawnedPrompts: string[] = []
 
 const USAGE = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 80, cache_creation_input_tokens: 5, model: 'm' }
@@ -83,18 +79,10 @@ const reply = (text: string, uuid = 'r1') => ({
   uuid,
 })
 
-let rows = 0
-const progressCall = (input: Record<string, unknown>, agentId?: string) => ({
-  message: {
-    type: 'assistant' as const,
-    role: 'assistant' as const,
-    content: [{ type: 'tool_use', id: 'tp', name: 'mcp__savvy-progress__progress', input }],
-  },
-  door: 'response' as const,
-  origin: { kind: 'model' as const, model: 'm' },
-  uuid: `p${++rows}`,
-  ...(agentId === undefined ? {} : { agentId }),
-})
+const PROGRESS = 'mcp__eyes-of-horus__progress'
+const STEP = 'mcp__eyes-of-horus__step'
+const callProgress = ($: Parameters<typeof callTool>[0], input: object, agentId?: string) =>
+  callTool($, { ...input, tool: PROGRESS, ...(agentId === undefined ? {} : { agentId }) })
 
 test('phase runs idle -> thinking -> tool -> thinking -> outputting -> idle', async ($, on) => {
   const { clock, inTool, peek } = engine(on)
@@ -156,22 +144,20 @@ test('terminalBusy is true only while a Bash or PowerShell call runs', async ($,
   expect(inTool.at(-1)?.terminalBusy).toBe(false)
 })
 
-test('savvy-progress calls are captured, merged and joined with agents', async ($, on) => {
+test('progress calls are captured, merged and joined with agents', async ($, on) => {
   const { peek } = engine(on)
   await $.turn.start({ text: 'plan', turnId: 't1' })
 
-  await $.session.append(
-    progressCall({
-      title: 'Build Horus',
-      total: 2,
-      phase: 'delegate',
-      tasks: [
-        { title: 'Mod core', tier: 'heavy', after: [] },
-        { title: 'Band', tier: 'medium', after: [1] },
-        { tier: 'light' }, // no title: dropped
-      ],
-    }),
-  )
+  await callProgress($, {
+    title: 'Build Horus',
+    total: 2,
+    phase: 'delegate',
+    tasks: [
+      { title: 'Mod core', agent: 'anubis', after: [] },
+      { title: 'Band', agent: 'thoth', after: [1] },
+      { agent: 'bastet' }, // no title: dropped
+    ],
+  })
   let p = peek().progress
   expect(p?.title).toBe('Build Horus')
   expect(p?.tasks.map(t => `${t.title}/${t.tier}/${t.status}`)).toEqual(['Mod core/heavy/pending', 'Band/medium/pending'])
@@ -180,13 +166,13 @@ test('savvy-progress calls are captured, merged and joined with agents', async (
     tool_use_id: 'tu1',
     prompt: 'do it',
     description: 'Mod core',
-    subagentType: 'savvy-flow:savvy-heavy',
+    subagentType: 'eyes-of-horus:anubis',
     provider: { plugin: 'engine', tier: 'core' },
     parentModel: 'm',
     background: true,
     fork: false,
   })
-  expect(spawnedPrompts.at(-1)).toBe(CAVEMAN + 'do it')
+  expect(spawnedPrompts.at(-1)).toBe(TERSE + 'do it')
   let s = peek()
   expect(s.agents.map(a => `${a.id}/${a.title}/${a.status}`)).toEqual(['a1/Mod core/running'])
   expect(s.progress?.tasks[0]?.status).toBe('running')
@@ -200,8 +186,8 @@ test('savvy-progress calls are captured, merged and joined with agents', async (
   expect(s.progress?.tasks[0]?.status).toBe('done')
 
   // Fields left out keep their value; a subagent's call is ignored.
-  await $.session.append(progressCall({ done: 1 }))
-  await $.session.append(progressCall({ title: 'Hijack', finished: true }, 'a1'))
+  await callProgress($, { done: 1 })
+  await callProgress($, { title: 'Hijack', finished: true }, 'a1')
   p = peek().progress
   expect(p?.title).toBe('Build Horus')
   expect(p?.done).toBe(1)
@@ -209,10 +195,77 @@ test('savvy-progress calls are captured, merged and joined with agents', async (
   expect(p?.tasks.length).toBe(2)
 
   // A new title starts a new flow.
-  await $.session.append(progressCall({ title: 'Next', total: 1 }))
+  await callProgress($, { title: 'Next', total: 1 })
   p = peek().progress
   expect(p?.tasks).toEqual([])
   expect(p?.done).toBe(0)
+})
+
+test('session start registers progress and step, listed up front, one refusal not stopping the other', async ($, on) => {
+  engine(on)
+  const specs: { name: string; isDeferred?: boolean; inputSchema: Record<string, unknown> }[] = []
+  on('tool.register', (_, e) => {
+    specs.push(e)
+    if (e.name === 'progress') throw new Error('refused')
+    return { value: { tool: `mcp__eyes-of-horus__${e.name}` } }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(specs.map(s => [s.name, s.isDeferred])).toEqual([['progress', false], ['step', false]])
+  const props = specs.map(s => Object.keys(s.inputSchema.properties as object))
+  expect(props).toEqual([['title', 'total', 'done', 'phase', 'finished', 'tasks'], ['done', 'total', 'note']])
+  expect(JSON.stringify(specs[0]?.inputSchema)).toContain('"enum":["ra","anubis","horus","thoth","bastet"]')
+})
+
+test('a god named in a task gives its tier; tiers and unknown names fall back to medium', () => {
+  const names = ['ra', 'anubis', 'horus', 'thoth', 'bastet', 'heavy', 'set', undefined]
+  const p = mergeProgress(null, { title: 'F', tasks: names.map(agent => ({ title: 't', agent })) })
+  expect(p.tasks.map(t => t.tier)).toEqual(['fable', 'heavy', 'careful', 'medium', 'light', 'medium', 'medium', 'medium'])
+})
+
+test('progress is the main session\'s: a subagent\'s call is refused in words and changes nothing', async ($, on) => {
+  const { inTool, peek } = engine(on)
+  expect(await callProgress($, { title: 'F', total: 2 })).toMatchObject({ result: 'ok: 0/2' })
+  const refused = (await callProgress($, { title: 'Hijack', finished: true }, 'a1')) as { result: string }
+  expect(refused.result).toMatch(/^ignored: only the main session/)
+  expect(peek().progress).toMatchObject({ title: 'F', finished: false })
+  expect(await callProgress($, { done: 2, finished: true })).toMatchObject({ result: 'ok: finished' })
+  expect(inTool).toEqual([]) // answered here, never by the engine beneath
+})
+
+test('step fills the calling agent\'s bar, clamped and merged; the main session and unknown agents are refused', async ($, on) => {
+  const { peek } = engine(on)
+  await $.turn.start({ text: 'wake', turnId: 'ta', agentId: 'a7' })
+  const step = (input: object) => callTool($, { ...input, tool: STEP }) as Promise<{ result: string }>
+  expect((await step({ done: 0, total: 4, agentId: 'a7' })).result).toBe('ok')
+  await step({ done: 1, note: 'tests\u001b[31m', agentId: 'a7' })
+  expect(peek().agents[0]?.steps).toEqual({ done: 1, total: 4, note: 'tests [31m' })
+  await step({ done: -3, total: 1e9, agentId: 'a7' })
+  expect(peek().agents[0]?.steps).toMatchObject({ done: 0, total: 1000 })
+  expect((await step({ done: 3 })).result).toMatch(/^ignored: only a subagent/)
+  expect((await step({ done: 3, agentId: 'zz' })).result).toMatch(/^ignored: this agent has no card/)
+  expect(peek().agents.map(a => a.steps?.done)).toEqual([0])
+})
+
+test('progress and step calls stay out of the log and never show as a running tool', async ($, on) => {
+  const { peek, written } = engine(on)
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  await callProgress($, { title: 'F', total: 1 })
+  await callTool($, { tool: STEP, done: 1, agentId: 'a9' })
+  expect(peek().sessionLog.map(l => l.kind)).toEqual(['prompt'])
+  expect(peek().phase).toBe('thinking')
+  expect('inflight' in written).toBe(false)
+  await $.session.append(reply('Plan set.'))
+  await callProgress($, { done: 1 })
+  expect(peek().phase).toBe('thinking') // the model goes on after the call
+})
+
+test('a response row holding a progress call is not counted as a second report', async ($, on) => {
+  const { peek } = engine(on)
+  await $.session.append({
+    ...reply(''),
+    message: { type: 'assistant', role: 'assistant', content: [{ type: 'tool_use', id: 'tp', name: PROGRESS, input: { title: 'F', total: 1 } }] },
+  })
+  expect(peek().progress).toBe(null)
 })
 
 test('a flow is stamped when it turns finished, keeps that stamp, and loses it when reopened', () => {
@@ -231,7 +284,7 @@ test('/clear resets the log, agents, flow, counters and the pane marks; other se
   on('session.end', (_, e) => ({ sessionId: e.sessionId }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.turn.start({ text: 'go', turnId: 't1' })
-  await $.session.append(progressCall({ title: 'F', total: 1 }))
+  await callProgress($, { title: 'F', total: 1 })
   await $.turn.complete({ answer: 'ok', durationMs: 9, isAborted: false, turnId: 't1', reason: 'answer', usage: USAGE })
   await $.session.end({ reason: 'resume', sessionId: 's0', resume: { id: 's0' } })
   expect(peek().sessionLog.length).toBe(2)
@@ -246,15 +299,15 @@ test('/clear resets the log, agents, flow, counters and the pane marks; other se
   expect(['railOffset', 'motion'].filter(k => k in written)).toEqual([])
 })
 
-test('hostile savvy-progress input is clamped', () => {
+test('hostile progress input is clamped', () => {
   const p = mergeProgress(null, {
     title: 'T\u001b]52;c;x\u0007' + 'x'.repeat(500),
     total: 1e9,
     done: -5,
     phase: 'p'.repeat(100),
     tasks: [
-      ...Array.from({ length: 80 }, () => ({ title: 'a', tier: 'constructor' })),
-      { title: 'b', tier: 'heavy' },
+      ...Array.from({ length: 80 }, () => ({ title: 'a', agent: 'constructor' })),
+      { title: 'b', agent: 'anubis' },
     ],
   })
   expect(p.total).toBe(200)
@@ -263,7 +316,7 @@ test('hostile savvy-progress input is clamped', () => {
   expect(p.title).not.toMatch(/[\u0000-\u001f]/)
   expect(p.phase.length).toBe(40)
   expect(p.tasks.length).toBe(50)
-  expect(p.tasks[0]?.tier).toBe('medium') // an unknown tier (even `constructor`) falls back
+  expect(p.tasks[0]?.tier).toBe('medium') // an unknown god (even `constructor`) falls back
   expect(mergeProgress(null, { total: Infinity }).total).toBe(0)
   expect(mergeProgress(null, { total: '9' }).total).toBe(0)
 })
@@ -287,7 +340,7 @@ test('a file path logs as its basename, still cleaned and redacted', async ($, o
   expect(peek().sessionLog.slice(1).map(l => l.label)).toEqual(['Read · Tasks-ToDo.md', 'Edit · token=*** .ts','Grep · x/y/z'])
 })
 
-test('only savvy-flow agents get the terse prompt prefix', async ($, on) => {
+test('only the plugin\'s own agents get the terse prompt prefix', async ($, on) => {
   engine(on)
   const spawn = (subagentType: string) =>
     $.agent.spawn({
@@ -300,10 +353,12 @@ test('only savvy-flow agents get the terse prompt prefix', async ($, on) => {
       background: true,
       fork: false,
     })
-  await spawn('general-purpose')
-  expect(spawnedPrompts.at(-1)).toBe('review it')
-  await spawn('savvy-fable')
-  expect(spawnedPrompts.at(-1)).toBe(CAVEMAN + 'review it')
+  for (const type of ['general-purpose', 'ra', 'other:ra', 'eyes-of-horus:nope']) {
+    await spawn(type)
+    expect(spawnedPrompts.at(-1)).toBe('review it')
+  }
+  await spawn('eyes-of-horus:ra')
+  expect(spawnedPrompts.at(-1)).toBe(TERSE + 'review it')
 })
 
 test("a model's own TaskStop is logged as a main-loop tool (only the mod's own calls are skipped: pane.test)", async ($, on) => {
@@ -315,19 +370,19 @@ test("a model's own TaskStop is logged as a main-loop tool (only the mod's own c
 })
 
 test('a failing state write does not stop the tool call', async ($, on) => {
-  const { inTool } = engine(on, 'lite\n', 'inflight')
+  const { inTool } = engine(on, 'inflight')
   await callTool($, { tool: 'Read', file_path: 'a.ts' })
   expect(inTool.length).toBe(1) // the tool ran
 })
 
 // The engine also skips a throwing hook (fails open), so these pin the contract (next's answer comes back), not safe().
 test('a failing state write does not block turn.start', async ($, on) => {
-  engine(on, 'lite\n', 'turnSeq')
+  engine(on, 'turnSeq')
   expect(await $.turn.start({ text: 'go', turnId: 't1' })).toMatchObject({ turnId: 't1' })
 })
 
 test('a failing state write does not block turn.complete', async ($, on) => {
-  engine(on, 'lite\n', 'inflight')
+  engine(on, 'inflight')
   await $.turn.start({ text: 'go', turnId: 't1' })
   const done = await $.turn.complete({ answer: 'ok', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer', usage: USAGE })
   expect(done).toMatchObject({ text: 'ok' })
@@ -412,11 +467,10 @@ test('turnId follows the main loop only', async ($, on) => {
   expect(peek().turnId).toBe('')
 })
 
-test('ponytail level and context usage are read at session start', async ($, on) => {
+test('context usage is read at session start', async ($, on) => {
   const { peek } = engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   let s = peek()
-  expect(s.ponytail.level).toBe('lite')
   expect(s.usage.contextPct).toBe(25)
   expect(s.usage.contextMax).toBe(200000)
   expect(s.usage.costUsd).toBe(1.5)
@@ -427,14 +481,6 @@ test('ponytail level and context usage are read at session start', async ($, on)
   expect(s.usage.contextUsed).toBe(90000)
   expect(s.usage.costUsd).toBe(2)
 })
-
-for (const flag of [null, 'review']) {
-  test(`a ponytail flag of ${flag} reads as off`, async ($, on) => {
-    const { peek } = engine(on, flag)
-    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-    expect(peek().ponytail.level).toBe('off')
-  })
-}
 
 test('an agent ending toasts once (finished or failed) and keeps its report cleaned and redacted', async ($, on) => {
   const { peek } = engine(on)

@@ -7,8 +7,8 @@
 5. Commit locally freely at the end of each chunk. Never skip git hooks.
 6. Leave stray untracked files the user did not ask about alone.
 7. Treat every worker report as a claim: the orchestrator reads the diff and re-runs the tests itself.
-8. Pick the worker by task size: small or mechanical tasks to savvy-light, delicate small tasks to savvy-careful, standard features to savvy-medium, messy or unfamiliar code to savvy-heavy. Do not overload savvy-heavy.
-9. Give the hardest tasks (very complex logic, bugs that survived savvy-heavy, complex animations) to savvy-fable.
+8. Pick the worker (agent types `eyes-of-horus:ra`, `:anubis`, `:horus`, `:thoth`, `:bastet`) by kind of difficulty: small or mechanical tasks to bastet, delicate tasks with a clear approach to horus, standard features to thoth, messy or unfamiliar code to anubis. Do not overload anubis.
+9. Give the hardest tasks (very complex logic, bugs that survived anubis, complex animations) to ra.
 10. If a task is too big, split it into smaller tasks that each fit one worker.
 11. If every agent is busy, create a new agent note and link it from [[ICARUS]].
 12. Update the project's Tasks-ToDo and Tasks-Done as soon as a task finishes.

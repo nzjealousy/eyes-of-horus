@@ -141,7 +141,7 @@ export type TempleInput<M extends { key: string; isRunning: boolean }> = {
 /**
  * The Temple: running agents get a chamber (newest first, `maxChambers` at most, `more` the rest); agents that ended
  * within `celebrateMs` celebrate in the hall (newest first); every other member stands idle, in roster order.
- * A chamber's tier is its savvy-flow task's, else its type's (as buildCards); hall membership uses the type's alone (as roster).
+ * A chamber's tier is its flow task's, else its type's (as buildCards); hall membership uses the type's alone (as roster).
  */
 export function templeModel<M extends { key: string; isRunning: boolean }>(input: TempleInput<M>) {
   const { agents, progress, members, tierOf, now, celebrateMs = 6000, maxChambers = 8 } = input

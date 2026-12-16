@@ -1,24 +1,24 @@
 import { atom, read } from 'claude-code'
 import type { EngineInterface, On } from 'claude-code'
 
-import type { HorusPonytailLevel, HorusProgress, HorusTaskStatus } from '../types'
+import type { HorusProgress, HorusTaskStatus } from '../types'
 import * as core from './core'
 import { motionCss, setMotion } from './motion'
-import { bg, dim, err, gold, goldBright, ok, panelHi, purple, text, tierColor } from './theme'
+import { dim, err, gold, goldBright, ok, panelHi, purple, text, tierColor } from './theme'
 
 // The scan reads state refs only off literals in this file: restate core's atoms here, initials and shape tags from core.
 const phase = atom({ plugin: 'eyes-of-horus', key: 'phase' } as const, core.phase.initial)
 const tail = atom({ plugin: 'eyes-of-horus', key: 'tail' } as const, core.tail.initial)
 const terminalBusy = atom({ plugin: 'eyes-of-horus', key: 'terminalBusy' } as const, core.terminalBusy.initial)
 const progress = atom({ plugin: 'eyes-of-horus', key: 'progress' } as const, core.progress.initial, { shape: core.progress.shape! })
-const ponytail = atom({ plugin: 'eyes-of-horus', key: 'ponytail' } as const, core.ponytail.initial, { shape: core.ponytail.shape! })
 const usage = atom({ plugin: 'eyes-of-horus', key: 'usage' } as const, core.usage.initial, { shape: core.usage.shape! })
 const voice = atom({ plugin: 'eyes-of-horus', key: 'voice' } as const, core.voice.initial, { shape: core.voice.shape! })
 const motion = atom({ plugin: 'eyes-of-horus', key: 'motion' } as const, core.motion.initial)
 
-const LEVELS: readonly HorusPonytailLevel[] = ['off', 'lite', 'full', 'ultra']
+// Stands for a flow that reported no title.
+const FLOW_TITLE = 'Horus flow'
 const FADE_MS = 10_000
-// About 8 CSS px per reported column on the desktop (as savvy-progress measures it).
+// About 8 CSS px per reported column on the desktop.
 const PX = 8
 const CTX_PX = 96
 const CTX_CELLS = 8
@@ -50,7 +50,7 @@ export function duration(ms: number): string {
 
 export const dashboardVisible = (busy: boolean) => !busy
 
-// Rows: row 1 (levels/ctx, only with the dashboard), chips, progress (2 full, 1 compact or done), the rail (2).
+// Rows: row 1 (ctx, only with the dashboard), chips, progress (2 full, 1 compact or done), the rail (2).
 // Over `maxRows`, chips go first, then the progress header; the rail never does.
 export function budget(maxRows: number, dash: boolean, view: ProgressView) {
   let chips = dash
@@ -61,7 +61,7 @@ export function budget(maxRows: number, dash: boolean, view: ProgressView) {
   return { chips, detail, rows: rows() }
 }
 
-// The ctx line's colour, savvy-progress style: gold, purple above 70 %, err above 90 %.
+// The ctx line's colour: gold, purple above 70 %, err above 90 %.
 export const ctxColor = (pct: number) => (pct > 90 ? err : pct > 70 ? purple : gold)
 
 const svgDoc = (w: number, h: number, body: string) =>
@@ -152,12 +152,6 @@ export function progressView($: EngineInterface, p: HorusProgress | null, now: n
   return 'done'
 }
 
-async function setLevel($: EngineInterface, level: HorusPonytailLevel) {
-  if ((await read($, ponytail)).level === level) return
-  // ponytail's own band switches the same way; core re-reads the flag after the command.
-  await $.command.run({ command: 'ponytail:ponytail', args: level }).catch(() => $.ui.toast(`Horus: could not switch ponytail to ${level}`))
-}
-
 export const registerBand = (on: On) => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.surface !== 'terminal' && e.surface !== 'desktop') return next(e)
@@ -193,31 +187,19 @@ export const registerBand = (on: On) => {
     const fit = budget(e.props.maxRows, dash, view)
 
     const ui = $.ui.resolve(e)
-    const { Box, Text, Button } = ui
+    const { Box, Text } = ui
     // The terminal's table may carry an Svg that draws nothing: test the surface too.
     const Svg = e.surface === 'desktop' && 'Svg' in ui ? ui.Svg : null
-    // bodyColumns counts terminal cells; a desktop draws Buttons wider, so rows there are left to flex.
+    // bodyColumns counts terminal cells, so a desktop's rows are left to flex.
     const width = e.surface === 'terminal' ? cols : undefined
     let row1 = null
     let chips = null
     if (dash) {
-      const level = (await read($, ponytail)).level
       const u = await read($, usage)
       const pct = Math.round(u.contextPct)
       const [fill, rest] = ctxCells(pct, CTX_CELLS)
       row1 = (
         <Box flexDirection="row" alignItems="center" gap={1} width={width}>
-          {LEVELS.map(l => (
-            <Button key={`ph:level:${l}`} plain onPress={() => setLevel($, l)}>
-              {l === level ? (
-                <Text backgroundColor={gold} color={bg} bold>
-                  {` ${l} `}
-                </Text>
-              ) : (
-                <Text color={dim}>{` ${l} `}</Text>
-              )}
-            </Button>
-          ))}
           <Text color={dim}>ctx</Text>
           {Svg ? (
             <Svg source={ctxSvg(pct, CTX_PX)} alt={`context ${pct}% used`} width={CTX_PX} height={12} />
@@ -254,7 +236,7 @@ export const registerBand = (on: On) => {
     if (p !== null && view === 'done') {
       flow = (
         <Text color={ok} wrap="truncate-end">
-          {`✓ ${p.title || 'savvy-flow'} · done ${p.done}/${p.total}`}
+          {`✓ ${p.title || FLOW_TITLE} · done ${p.done}/${p.total}`}
         </Text>
       )
     } else if (p !== null && view === 'active') {
@@ -263,7 +245,7 @@ export const registerBand = (on: On) => {
         Svg ? (
           <Svg
             source={progressSvg(p, Math.min(1600, barCells * PX))}
-            alt={`savvy-flow ${count} done`}
+            alt={`${FLOW_TITLE} ${count} done`}
             width={Math.min(1600, barCells * PX)}
             height={10}
           />
@@ -280,7 +262,7 @@ export const registerBand = (on: On) => {
         flow = (
           <Box flexDirection="column" width={width}>
             <Text wrap="truncate-end">
-              <Text color={gold} bold>{`◈ ${p.title || 'savvy-flow'}`}</Text>
+              <Text color={gold} bold>{`◈ ${p.title || FLOW_TITLE}`}</Text>
               <Text color={dim}> · </Text>
               <Text color={text}>{count}</Text>
               <Text color={dim}>{p.phase ? ` · ${p.phase}` : ''}</Text>
@@ -289,7 +271,7 @@ export const registerBand = (on: On) => {
           </Box>
         )
       } else {
-        const title = clip(p.title || 'savvy-flow', 20)
+        const title = clip(p.title || FLOW_TITLE, 20)
         const used = title.length + count.length + p.phase.length + 6
         flow = (
           <Box flexDirection="row" alignItems="center" gap={1} width={width}>

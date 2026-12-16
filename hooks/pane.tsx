@@ -4,7 +4,7 @@ import type { EngineInterface, On } from 'claude-code'
 import type { HorusAgent, HorusLogKind, HorusProgress, HorusTaskStatus, HorusUsage } from '../types'
 import { fmtElapsed } from './clients/agent-clock'
 import * as core from './core'
-import { GOD_H, GOD_TIERS, GOD_W, godGlyph, godName, godSvg, slaveKey } from './gods'
+import { GOD_H, GOD_TIERS, GOD_W, godGlyph, godName, godSvg, slaveKey, tierOf } from './gods'
 import { FILTER_LABEL, HALL_FILTERS, hallLines, headLabel, newestTurn, nowLine, toggleTurn } from './hall'
 import type { HallHead, HallRow } from './hall'
 import { motionCss, motionOn, setMotion } from './motion'
@@ -50,13 +50,7 @@ export type Card = {
 
 export const trunc = (s: string, n: number) => (n <= 0 ? '' : s.length <= n ? s : s.slice(0, n - 1) + '…')
 
-// `savvy-careful` or `savvy-flow:savvy-careful` -> `careful`; anything else has no tier.
-export const tierOf = (type: string): string | undefined => {
-  const t = /(?:^|:)savvy-([a-z]+)$/.exec(type)?.[1]
-  return t !== undefined && (GOD_TIERS as readonly string[]).includes(t) ? t : undefined
-}
-
-// What each savvy-flow tier runs on (its agent definitions), for the `tier · model · effort` line.
+// What each tier runs on (agents/*.md), for the `tier · model · effort` line.
 const TIER_MODEL: Record<string, string> = {
   fable: 'Fable · high',
   heavy: 'Opus · xhigh',
@@ -70,7 +64,7 @@ const modelOf = (tier: string) => (Object.hasOwn(TIER_MODEL, tier) ? TIER_MODEL[
 export const fmtTokens = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : `${Math.round(n)}`)
 export const fmtCost = (usd: number) => `≈$${usd < 10 ? usd.toFixed(2) : usd.toFixed(1)}`
 
-// Agents joined with savvy-flow tasks: a task sits under its latest earlier dependency (`after` is 1-based);
+// Agents joined with the flow's tasks: a task sits under its latest earlier dependency (`after` is 1-based);
 // forward or self references are ignored, so there are no cycles. Agents matching no task follow, flat.
 export function buildCards(list: readonly HorusAgent[], p: HorusProgress | null, now: number): Card[] {
   const fromAgent = (a: HorusAgent, depth: number, taskTier?: string): Card => {
@@ -140,17 +134,17 @@ const BACKDROP_SVG =
 // The spec's obsidian-purple glass; no theme key holds this tint.
 const BACKDROP = { id: 'horus', glass: { blur: 18, tint: '#0c0816', opacity: 0.78 } }
 type Backdrop = typeof BACKDROP
-// 2.1.319 replaced $.ui.backdrop(b) with $.theme.set({ backdrop: b }); the desktop app still runs 2.1.317.
-// Either call may be missing from the types and the engine at hand, hence this narrow local view of `$`. The loader
-// refuses reading a noun of `$` as a value, so nothing is probed: the new call is tried, then the old one.
+// 2.1.319 replaced $.ui.backdrop({ id, glass }) with $.theme.set({ backdrop }), where 2.1.330 takes { scene, glass } and
+// refuses an `id` alone. Either call may be missing from the types and the engine at hand, hence this narrow local view
+// of `$`. The loader refuses reading a noun of `$` as a value, so nothing is probed: the new call is tried, then the old one.
 export type BackdropApi = {
-  theme: { set: (a: { backdrop: Backdrop }) => Promise<unknown> }
+  theme: { set: (a: { backdrop: { scene: string; glass: Backdrop['glass'] } }) => Promise<unknown> }
   ui: { backdrop: (b: Backdrop) => Promise<unknown> }
 }
 export async function setBackdrop($: BackdropApi): Promise<void> {
   try {
     try {
-      await $.theme.set({ backdrop: BACKDROP })
+      await $.theme.set({ backdrop: { scene: BACKDROP.id, glass: BACKDROP.glass } })
     } catch {
       await $.ui.backdrop(BACKDROP)
     }
@@ -217,7 +211,7 @@ export const statusMark = (x: number, y: number, status: HorusTaskStatus) => {
   return `<circle cx="${x}" cy="${y}" r="5" fill="none" stroke="${T.dim}" stroke-width="1.4"/><path d="M${x} ${y - 2.5}v2.8l1.8 1.2" fill="none" stroke="${T.dim}" stroke-width="1.4" stroke-linecap="round"/>`
 }
 
-// savvy-flow's pixel bar: a rounded track edged in the accent, the filled part a 2 px checker of the accent, a tick at
+// The pixel bar: a rounded track edged in the accent, the filled part a 2 px checker of the accent, a tick at
 // each step boundary, a "Tasks d/t" pill riding the fill's end. Running with no step report: a checker block sweeps.
 /** How full a card's bar is, 0..1; undefined while running with no step report (indeterminate). */
 export const barFill = (c: Pick<Card, 'status' | 'steps'>): number | undefined => {
@@ -325,7 +319,7 @@ export const tierColorOf = (tier: string | undefined) => (tier !== undefined && 
 /** Slaves share one accent: linen gold, so their bars read apart from the gods' tier colours. */
 export const SLAVE_COLOR = '#c9b27c'
 const accentOf = (c: Card) => (c.tier === undefined ? SLAVE_COLOR : tierColorOf(c.tier))
-/** `savvy-flow:savvy-careful` -> `savvy-careful`, `general-purpose` stays. */
+/** `my-plugin:helper` -> `helper`, `general-purpose` stays. */
 export const shortType = (type: string) => type.split(':').pop() ?? type
 export const whoOf = (c: Pick<Card, 'tier' | 'type'>) => (c.tier === undefined ? `Slave · ${shortType(c.type)}` : `${godName(c.tier)} · ${c.tier}`)
 const spriteOf = (c: Card) => (c.tier === undefined ? slaveKey(c.type) : c.tier)

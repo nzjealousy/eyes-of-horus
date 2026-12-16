@@ -1,7 +1,7 @@
 {
   "name": "eyes-of-horus",
-  "version": "0.2.0",
-  "description": "Gold-and-obsidian restyle of Claude Code: an ASCII Eye of Horus and voice orb under replies, a ponytail and savvy-flow dashboard with a heartbeat bar above the prompt, and a Gods pane of agents and the session rail.",
+  "version": "0.3.0",
+  "description": "Gold-and-obsidian restyle of Claude Code: an ASCII Eye of Horus and voice orb under replies, a dashboard with a progress and heartbeat bar above the prompt, five god agents with their own progress tools, and a Gods pane of agents and the session log.",
   "author": { "name": "nzjealousy" },
   "license": "MIT",
   "types": "./types/index.d.ts"

@@ -13,8 +13,8 @@ import type { Room } from '../hooks/temple'
 
 const KEYS = [...GOD_TIERS, 'nope', slaveKey('general-purpose'), slaveKey('Explore')]
 const POSES: PoseName[] = ['work', 'done', 'idle']
-const RUNNING: Card = { key: 'a1', depth: 0, tier: 'careful', type: 'savvy-careful', title: 'Build', status: 'running', agentId: 'a1', ms: 65_000 }
-const ROOM: Room = { id: 'a1', key: 'careful', type: 'savvy-careful', tier: 'careful', title: 'Build', status: 'running', ms: 65_000, tokens: 0 }
+const RUNNING: Card = { key: 'a1', depth: 0, tier: 'careful', type: 'eyes-of-horus:horus', title: 'Build', status: 'running', agentId: 'a1', ms: 65_000 }
+const ROOM: Room = { id: 'a1', key: 'careful', type: 'eyes-of-horus:horus', tier: 'careful', title: 'Build', status: 'running', ms: 65_000, tokens: 0 }
 const FLOW: HorusProgress = { title: 'F', total: 2, done: 0, phase: '', finished: false, tasks: [{ title: 't', tier: 'medium', after: [], status: 'running' }] }
 const freeze = (scope: string) => `<style>.${scope},.${scope} *{animation:none!important}</style>`
 

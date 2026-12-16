@@ -1,11 +1,11 @@
 # Per-agent rules for _Template (parents: [[Projects/_Template/Rules]], [[ICARUS]])
 
-Add one note here per agent that needs project-specific rules, named like its global note: Orchestrator.md, savvy-light.md, savvy-medium.md, savvy-careful.md, savvy-heavy.md, savvy-fable.md.
+Add one note here per agent that needs project-specific rules, named like its global note: Orchestrator.md, bastet.md, thoth.md, horus.md, anubis.md, ra.md.
 
 Shape of each note:
 
 ```
-# savvy-medium on _Template (parents: [[Agents/savvy-medium]], [[Projects/_Template/Rules]], [[ICARUS]])
+# thoth on _Template (parents: [[Agents/thoth]], [[Projects/_Template/Rules]], [[ICARUS]])
 
 Project-specific rules for this agent:
 - Follow [[Projects/_Template/Rules]] first.

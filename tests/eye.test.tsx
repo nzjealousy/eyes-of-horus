@@ -522,8 +522,6 @@ const RUN = { origin: { kind: 'composer' }, presentation: { isFullscreen: false,
 // The engine beneath a whole turn: core's reads, the placed row, toasts, redraws.
 function session(on: On, now = 1000) {
   const clock = mock.clock(on, { now })
-  mock.env(on, { HOME: '/home/u' })
-  on('fs.read', () => ({ deny: 'ENOENT' }))
   on('session.turns', () => ({ value: 1 }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('ui.place', () => ({ value: { isPlaced: true, requestId: 'r' } }))

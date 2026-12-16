@@ -23,7 +23,6 @@ import {
   rowSvg,
   setBackdrop,
   textWidth,
-  tierOf,
   TOGGLE_W,
   trunc,
   X0,
@@ -69,15 +68,8 @@ test('cards: tasks joined with agents, tree by after, strays last', async () => 
   expect(cards[0]?.tier).toBe('medium')
 })
 
-test('tiers come from savvy-flow agent types; groups split running, finished (newest first) and planned', async () => {
-  expect([tierOf('savvy-flow:savvy-careful'), tierOf('savvy-heavy'), tierOf('savvy-flow:savvy-nope'), tierOf('Explore'), tierOf('careful')]).toEqual([
-    'careful',
-    'heavy',
-    undefined,
-    undefined,
-    undefined,
-  ])
-  const list = [A('a1', 'one', 'done', 2000, 'savvy-flow:savvy-light'), A('a2', 'two', 'failed', 3000), A('a3', 'three')]
+test('groups split running, finished (newest first) and planned', async () => {
+  const list = [A('a1', 'one', 'done', 2000, 'eyes-of-horus:bastet'), A('a2', 'two', 'failed', 3000), A('a3', 'three')]
   const cards = buildCards(list, flow([{ title: 'one', tier: 'fable' }, { title: 'later' }]), 5000)
   expect(cards.find(c => c.key === 'a1')?.tier).toBe('fable') // the task's tier wins over the type's
   expect(buildCards(list, null, 5000)[0]?.tier).toBe('light')
@@ -116,7 +108,7 @@ test('card layout: at 30..60 columns every text stays in its slot, clear of the 
     for (const status of ['running', 'done', 'failed'] as const)
       for (const ms of [0, 42_000, 263_000, 3_725_000, 36_000_000])
         for (const tier of ['careful', 'fable', undefined])
-          cases.push({ key: 'k', depth: 0, ...(tier ? { tier } : {}), type: 'savvy-flow:savvy-careful', title, status, agentId: 'a', ms, tokens: 1_234_567 })
+          cases.push({ key: 'k', depth: 0, ...(tier ? { tier } : {}), type: 'eyes-of-horus:horus', title, status, agentId: 'a', ms, tokens: 1_234_567 })
   for (const W of WIDTHS)
     for (const c of cases) {
       const L = cardLayout(W, c)
@@ -156,7 +148,7 @@ test('the running clock ticks inside the Svg: digit columns delayed by the elaps
 
 test('card drawings: one well-formed Svg each, walking only while running, escaped titles', async () => {
   const [run, done] = buildCards(
-    [{ ...A('a1', 'Fix <the> "bug" & more', 'running', undefined, 'savvy-careful'), tokens: 12_400 }, A('a2', 'Done', 'done', 4000, 'savvy-heavy')],
+    [{ ...A('a1', 'Fix <the> "bug" & more', 'running', undefined, 'eyes-of-horus:horus'), tokens: 12_400 }, A('a2', 'Done', 'done', 4000, 'eyes-of-horus:anubis')],
     null,
     9000,
   )
@@ -187,8 +179,8 @@ test('setBackdrop takes whichever call the engine has and never throws', async (
   // As on 2.1.317: no theme noun, $.ui.backdrop works.
   const old = async (b: { glass: { tint: string; opacity: number } }) => void seen.push(`ui:${b.glass.tint}:${b.glass.opacity}`)
   await setBackdrop({ ui: { backdrop: old } } as unknown as BackdropApi)
-  // As on 2.1.319: theme.set works, $.ui.backdrop is gone.
-  const set = async (a: { backdrop: { id: string } }) => void seen.push(`theme:${a.backdrop.id}`)
+  // As on 2.1.330: theme.set takes a scene, $.ui.backdrop is gone.
+  const set = async (a: { backdrop: { scene: string } }) => void seen.push(`theme:${a.backdrop.scene}`)
   await setBackdrop({ ui: {}, theme: { set } } as unknown as BackdropApi)
   // Neither, or both refuse: nothing escapes.
   await setBackdrop({ ui: {} } as unknown as BackdropApi)
@@ -225,7 +217,7 @@ function seed(on: On, values: Record<string, unknown>) {
 
 const SEEDED = {
   agents: [
-    { ...A('a1', 'Build the very long titled pane with many words', 'running', undefined, 'savvy-flow:savvy-careful'), tokens: 5000 },
+    { ...A('a1', 'Build the very long titled pane with many words', 'running', undefined, 'eyes-of-horus:horus'), tokens: 5000 },
     A('a2', 'Done task', 'done', 4000),
   ],
   progress: flow([{ title: 'Done task' }, { title: 'Planned task', tier: 'light' }]),
@@ -420,21 +412,21 @@ test('empty state, and other panes and backdrops go to the engine', async ($, on
     await other.unmount()
   }
   const glass = { blur: 18, tint: '#0c0816', opacity: 0.78 }
-  const mine = await $.ui.mount({ plugin: 'eyes-of-horus', component: 'Backdrop', requestId: 'backdrop', surface: 'desktop', props: { id: 'horus', plugin: 'eyes-of-horus', glass } })
+  const mine = await $.ui.mount({ plugin: 'eyes-of-horus', component: 'Backdrop', requestId: 'backdrop', surface: 'desktop', props: { scene: 'horus', plugin: 'eyes-of-horus', glass } })
   expect(await mine.find({ type: 'Svg' })).toBeDefined()
   await mine.unmount()
-  const theirs = await $.ui.mount({ plugin: 'eyes-of-horus', component: 'Backdrop', requestId: 'backdrop', surface: 'desktop', props: { id: 'x', plugin: 'other', glass } })
+  const theirs = await $.ui.mount({ plugin: 'eyes-of-horus', component: 'Backdrop', requestId: 'backdrop', surface: 'desktop', props: { scene: 'x', plugin: 'other', glass } })
   expect((await theirs.find({ type: 'Text' }))?.text).toBe('engine')
   await theirs.unmount()
 })
 
-// This engine (2.1.319) sets the backdrop with theme.set; the 2.1.317 path ($.ui.backdrop) is covered by the setBackdrop test.
+// This engine (2.1.330) sets the backdrop with theme.set; the 2.1.317 path ($.ui.backdrop) is covered by the setBackdrop test.
 test('session start sets the backdrop and opens the pane, and survives refusals', async ($, on) => {
   const calls: string[] = []
   // The 2.1.317 types (still laid by the desktop app) have no theme.set: a narrow cast keeps tsc clean under both.
-  type OnThemeSet = (event: 'theme.set', hook: (_: unknown, e: { backdrop: { id: string; glass?: false | { tint?: string } } }) => unknown) => void
+  type OnThemeSet = (event: 'theme.set', hook: (_: unknown, e: { backdrop: { scene: string; glass?: false | { tint?: string } } }) => unknown) => void
   ;(on as unknown as OnThemeSet)('theme.set', (_, e) => {
-    calls.push(`backdrop:${e.backdrop.id}:${e.backdrop.glass === false ? '' : e.backdrop.glass?.tint}`)
+    calls.push(`backdrop:${e.backdrop.scene}:${e.backdrop.glass === false ? '' : e.backdrop.glass?.tint}`)
     return { value: { isDrawn: false, reason: 'no-surface' } }
   })
   on('ui.open', (_, e) => {
@@ -443,9 +435,7 @@ test('session start sets the backdrop and opens the pane, and survives refusals'
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   // core's own session.start needs these answered too.
-  mock.env(on, { HOME: '/home/u' })
   mock.clock(on, { now: 1 })
-  on('fs.read', () => ({ deny: 'ENOENT' }))
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1 }, rateLimits: [] } }))
   const r = await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   expect(r.cwd).toBe('/')
@@ -459,7 +449,7 @@ test('bars fill from step reports; the roster lists every god and worker', async
     barFill({ status: 'done' }),
     barFill({ status: 'pending' }),
   ]).toEqual([3 / 7, undefined, 1, 0])
-  const [c] = buildCards([{ ...A('a1', 'Tune', 'running', undefined, 'savvy-careful'), steps: { done: 5, total: 7, note: 'Rewriting BALANCE.md' } }], null, 9000)
+  const [c] = buildCards([{ ...A('a1', 'Tune', 'running', undefined, 'eyes-of-horus:horus'), steps: { done: 5, total: 7, note: 'Rewriting BALANCE.md' } }], null, 9000)
   const svg = agentSvg(400, c!)
   expect(svg).toContain('Tasks 5/7')
   expect(svg).toContain('71%')

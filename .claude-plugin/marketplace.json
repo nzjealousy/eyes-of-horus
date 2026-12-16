@@ -1,18 +1,17 @@
 {
   "name": "eyes-of-horus",
   "owner": { "name": "nzjealousy" },
-  "description": "The Eyes of Horus mod for Claude Code, plus horus-kit: a one-command bundle of the savvy-flow workflow, a notes-vault memory and setup.",
-  "allowCrossMarketplaceDependenciesOn": ["claude-kit"],
+  "description": "The Eyes of Horus mod for Claude Code, plus horus-kit, which adds a guided setup for a notes-vault memory and working rules.",
   "plugins": [
     {
       "name": "eyes-of-horus",
       "source": "./",
-      "description": "Gold-and-obsidian restyle of Claude Code: Eye of Horus, dashboard band and Gods pane."
+      "description": "Gold-and-obsidian restyle of Claude Code: Eye of Horus, dashboard band, Gods pane, five god agents and the horus-flow orchestrator."
     },
     {
       "name": "horus-kit",
       "source": "./kit",
-      "description": "Installs eyes-of-horus, savvy-flow and savvy-progress, and /horus-kit:setup copies a notes-vault memory and working rules."
+      "description": "Installs eyes-of-horus, and /horus-kit:setup copies a notes-vault memory and working rules."
     }
   ]
 }

@@ -3,6 +3,8 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import {
   TERSE,
+  contextPercent,
+  limitsOf,
   mergeProgress,
   agents,
   phase,
@@ -18,7 +20,7 @@ import type { HorusLogEntry } from '../types'
 
 // Nothing sits beneath the plugin: these hooks stand for the engine. A test's own hook may not read `$.state`,
 // so the state is read off the writes passing down to the kit; `inTool` records it as each tool ran.
-function engine(on: On, failKey?: string) {
+function engine(on: On, failKey?: string, usageOf?: (breakdown: unknown) => unknown) {
   const written: Record<string, unknown> = {}
   const val = <T>(a: Atom<T>): T => (a.ref.key in written ? written[a.ref.key] : a.initial) as T
   const peek = () => ({
@@ -49,8 +51,8 @@ function engine(on: On, failKey?: string) {
     return { result: {} }
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.usage', () => ({
-    value: { startedAt: 0, context: { window: 200000, tokens: 50000 }, rateLimits: [], cost: { usd: 1.5 } },
+  on('session.usage', (_, e) => ({
+    value: (usageOf?.(e.breakdown) as never) ?? { startedAt: 0, context: { window: 200000, tokens: 50000 }, rateLimits: [], cost: { usd: 1.5 } },
   }))
   on('session.turns', () => ({ value: 1 }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
@@ -292,7 +294,7 @@ test('/clear resets the log, agents, flow, counters and the pane marks; other se
   await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
   const s = peek()
   expect([s.sessionLog, s.agents, s.progress]).toEqual([[], [], null])
-  expect(s.usage).toEqual({ contextPct: 25, contextUsed: 50000, contextMax: 200000, tokensTotal: 0, costUsd: 0, agentTimeMs: 0, turns: 0, startedAt: 1000 })
+  expect(s.usage).toEqual({ contextPct: 25, contextUsed: 50000, contextMax: 200000, compactAt: 0, compactFor: '', limits: [], tokensTotal: 0, costUsd: 0, agentTimeMs: 0, turns: 0, startedAt: 1000 })
   for (const [k, v] of [['hallFilter', 'all'], ['chamber', ''], ['armedStop', '']] as const) expect(written[k]).toBe(v)
   expect(written.hallOpen).toEqual([])
   // railOffset is gone (the Hall draws every line); the motion switch is a preference, not a pane mark: /clear keeps it.
@@ -480,6 +482,100 @@ test('context usage is read at session start', async ($, on) => {
   expect(s.usage.contextPct).toBe(45)
   expect(s.usage.contextUsed).toBe(90000)
   expect(s.usage.costUsd).toBe(2)
+})
+
+test('context percent: of the compaction window when it is the smaller one, clamped', () => {
+  expect(contextPercent(130_000, 1_000_000, 180_000)).toBe(72)
+  expect(contextPercent(190_000, 1_000_000, 180_000)).toBe(100)
+  expect(contextPercent(-5, 200_000, 0)).toBe(0)
+  // No smaller compaction window: the model's own.
+  for (const at of [0, 200_000, 300_000]) expect(contextPercent(50_000, 200_000, at)).toBe(25)
+  expect(contextPercent(5, 0, 0)).toBe(0)
+})
+
+test('plan limits: 5h then 7d, whole percents, other kinds and missing ones left out', () => {
+  const limit = (kind: string, percentUsed: number) => ({ kind, percentUsed })
+  expect(limitsOf([limit('seven_day', 33.4), limit('spend_limit', 140), limit('five_hour', 39.6)])).toEqual([{ label: '5h', pct: 40 }, { label: '7d', pct: 33 }])
+  expect(limitsOf([limit('seven_day', 12)])).toEqual([{ label: '7d', pct: 12 }])
+  expect(limitsOf([])).toEqual([])
+})
+
+// A session of a million tokens that compacts at `compactsAt()`; `asked` lists the breakdowns asked for.
+function compacting(on: On, compactsAt: () => number) {
+  const asked: unknown[] = []
+  const now = { model: 'big' }
+  on('session.model', () => ({ value: now.model }))
+  const { peek } = engine(on, undefined, breakdown => {
+    asked.push(breakdown)
+    const context = { window: 1_000_000, tokens: 90_000, percent: 9, breakdown: { rawMaxTokens: compactsAt() } }
+    return { startedAt: 0, context, rateLimits: [{ kind: 'five_hour', percentUsed: 40 }], cost: { usd: 1 } }
+  })
+  return { asked, now, peek }
+}
+const measured = (tokens?: number, window = 1_000_000) =>
+  ({ context: { window, ...(tokens === undefined ? {} : { tokens, percent: Math.round((tokens / window) * 100) }) }, rateLimits: [], changed: ['context' as const] })
+
+test('the compaction window is the denominator, also for later events, which carry no breakdown and ask for none', async ($, on) => {
+  const { asked, peek } = compacting(on, () => 180_000)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(peek().usage).toMatchObject({ contextPct: 50, compactAt: 180_000, contextMax: 1_000_000, limits: [{ label: '5h', pct: 40 }] })
+  expect(asked).toEqual(['summary'])
+  await $.session.measure(measured(130_000))
+  await $.session.measure(measured(140_000))
+  expect(peek().usage).toMatchObject({ contextPct: 78, contextUsed: 140_000, limits: [] })
+  // No count in an event: the last one stands, against the same window.
+  await $.session.measure(measured())
+  expect(peek().usage.contextPct).toBe(78)
+  expect(asked).toEqual(['summary'])
+})
+
+test('a changed model or window has the compaction window read again, once; a failed read falls back and is retried', async ($, on) => {
+  let at: number | undefined = 180_000
+  const { asked, now, peek } = compacting(on, () => {
+    if (at === undefined) throw new Error('no breakdown')
+    return at
+  })
+  await $.session.measure(measured(90_000))
+  expect(peek().usage.contextPct).toBe(50)
+  now.model = 'other'
+  at = 300_000
+  await $.session.measure(measured(90_000))
+  await $.session.measure(measured(150_000))
+  expect(peek().usage.contextPct).toBe(50)
+  expect(asked.length).toBe(2)
+  // Not answered for another model of the same window: the last figure stands. For another window: the window itself.
+  at = undefined
+  now.model = 'third'
+  await $.session.measure(measured(150_000))
+  expect(peek().usage).toMatchObject({ contextPct: 50, compactAt: 300_000, compactFor: '' })
+  await $.session.measure(measured(100_000, 200_000))
+  expect(peek().usage).toMatchObject({ contextPct: 50, compactAt: 0 })
+  at = 125_000
+  await $.session.measure(measured(100_000, 200_000))
+  expect(peek().usage.contextPct).toBe(80)
+})
+
+test('a compaction of the main conversation sets the count it left; a skip, a precompute or an agent\'s own does not', async ($, on) => {
+  const { peek } = compacting(on, () => 180_000)
+  const messages = [{ role: 'user' as const, text: 'summary', toolUses: [] }] as never
+  let answer: { messages: never; tokensAfter?: number } | { skip: string } = { messages, tokensAfter: 18_000 }
+  on('session.compact', () => answer)
+  await $.session.measure(measured(162_000))
+  expect(peek().usage.contextPct).toBe(90)
+  await $.session.compact({ trigger: 'precompute', messages })
+  await $.session.compact({ trigger: 'auto', messages, agentId: 'a1' })
+  answer = { skip: 'no' }
+  await $.session.compact({ trigger: 'manual', messages })
+  expect(peek().usage.contextPct).toBe(90)
+  answer = { messages, tokensAfter: 18_000 }
+  await $.session.compact({ trigger: 'manual', messages })
+  expect(peek().usage).toMatchObject({ contextPct: 10, contextUsed: 18_000 })
+  await $.session.measure(measured())
+  expect(peek().usage.contextPct).toBe(10)
+  // A compaction that gives no figure leaves none.
+  answer = { messages }
+  await $.session.compact({ trigger: 'auto', messages })
+  expect(peek().usage.contextPct).toBe(0)
 })
 
 test('an agent ending toasts once (finished or failed) and keeps its report cleaned and redacted', async ($, on) => {

@@ -23,6 +23,13 @@ const PX = 8
 const CTX_PX = 96
 const CTX_CELLS = 8
 const BAR_H = 4
+// Above this percent the context and the plan limits take a warning colour.
+const HIGH = 70
+const COMPACT_FROM = 70
+// `[ Compact ]` on the terminal; a desktop's native button is taken to be as wide.
+const COMPACT_COLS = 11
+// The host's own collapse mark at the band's right end.
+const MARK_COLS = 5
 
 export type ProgressView = 'none' | 'active' | 'done'
 export type Run = { text: string; color: string; dim?: boolean }
@@ -50,19 +57,29 @@ export function duration(ms: number): string {
 
 export const dashboardVisible = (busy: boolean) => !busy
 
-// Rows: row 1 (ctx, only with the dashboard), chips, progress (2 full, 1 compact or done), the rail (2).
-// Over `maxRows`, chips go first, then the progress header; the rail never does.
+// Rows: the stats (only with the dashboard), progress (2 full, 1 compact or done), the rail (2).
+// Over `maxRows` the progress header goes; the stats and the rail never do.
 export function budget(maxRows: number, dash: boolean, view: ProgressView) {
-  let chips = dash
   let detail = view === 'active'
-  const rows = () => (dash ? 1 : 0) + (chips ? 1 : 0) + (view === 'none' ? 0 : detail ? 2 : 1) + 2
-  if (rows() > maxRows) chips = false
+  const rows = () => (dash ? 1 : 0) + (view === 'none' ? 0 : detail ? 2 : 1) + 2
   if (rows() > maxRows) detail = false
-  return { chips, detail, rows: rows() }
+  return { detail, rows: rows() }
+}
+
+// What the stats row can hold, in the order it goes when the row is too narrow.
+const STATS = ['turns', 'agent', 'tokens', 'bar', '7d', '5h', 'cost', 'compact', 'ctx'] as const
+export type Stat = (typeof STATS)[number]
+
+/** The stats that fit `cols` cells, given each one's width: two cells apart, the bar one cell from the ctx label before it. */
+export function fitStats(cols: number, widths: Partial<Record<Stat, number>>): Stat[] {
+  const kept = STATS.filter(s => widths[s] !== undefined)
+  const used = () => kept.reduce((n, s) => n + (widths[s] ?? 0) + (s === 'bar' ? 1 : 2), -2)
+  while (kept.length > 0 && used() > cols) kept.shift()
+  return kept
 }
 
 // The ctx line's colour: gold, purple above 70 %, err above 90 %.
-export const ctxColor = (pct: number) => (pct > 90 ? err : pct > 70 ? purple : gold)
+export const ctxColor = (pct: number) => (pct > 90 ? err : pct > HIGH ? purple : gold)
 
 const svgDoc = (w: number, h: number, body: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`
@@ -152,6 +169,27 @@ export function progressView($: EngineInterface, p: HorusProgress | null, now: n
   return 'done'
 }
 
+// True while a compaction the button started runs: the button hides and a second press starts nothing.
+// shortcut: module state, as `fading`, lost on a hot reload: the button then comes back while that compaction still runs.
+let compacting = false
+
+// Runs Claude Code's own /compact. Work started in a press ends with the press, so a timer starts it, in a dispatch that
+// lasts as long as the run it returns.
+function runCompact($: EngineInterface) {
+  if (compacting) return
+  compacting = true
+  $.ui.invalidate('ui.render')
+  $.clock.after(1, () =>
+    $.command
+      .run({ command: 'compact' })
+      .catch((e: unknown) => $.ui.toast(`Horus: compacting failed (${clip(e instanceof Error ? e.message : String(e), 120)})`))
+      .finally(() => {
+        compacting = false
+        $.ui.invalidate('ui.render')
+      }),
+  )
+}
+
 export const registerBand = (on: On) => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.surface !== 'terminal' && e.surface !== 'desktop') return next(e)
@@ -187,49 +225,74 @@ export const registerBand = (on: On) => {
     const fit = budget(e.props.maxRows, dash, view)
 
     const ui = $.ui.resolve(e)
-    const { Box, Text } = ui
+    const { Box, Text, Button } = ui
     // The terminal's table may carry an Svg that draws nothing: test the surface too.
     const Svg = e.surface === 'desktop' && 'Svg' in ui ? ui.Svg : null
     // bodyColumns counts terminal cells, so a desktop's rows are left to flex.
     const width = e.surface === 'terminal' ? cols : undefined
-    let row1 = null
-    let chips = null
+    let stats = null
     if (dash) {
       const u = await read($, usage)
       const pct = Math.round(u.contextPct)
+      const value: Partial<Record<Stat, string>> = {
+        cost: `$${u.costUsd.toFixed(2)}`,
+        tokens: compactNumber(u.tokensTotal),
+        agent: duration(u.agentTimeMs),
+        turns: String(u.turns),
+        ctx: `${pct}%`,
+      }
+      for (const l of u.limits) value[l.label] = `${l.pct}%`
+      const widths: Partial<Record<Stat, number>> = { bar: Svg ? CTX_PX / PX : CTX_CELLS }
+      for (const k of STATS) {
+        const v = value[k]
+        if (v !== undefined) widths[k] = k.length + 1 + v.length
+      }
+      // Compacting in the middle of a turn would cut that turn's own context.
+      if (pct >= COMPACT_FROM && !e.props.isWorking && !compacting) widths.compact = COMPACT_COLS
+      // The terminal's bodyColumns leaves the host's [-] out already; a desktop's row flexes to its full width, so it is padded.
+      const clear = Svg ? MARK_COLS : 0
+      const shown = fitStats(cols - clear, widths)
+      const stat = (k: Stat, color = text) =>
+        shown.includes(k) ? (
+          <Text>
+            <Text color={dim}>{`${k} `}</Text>
+            <Text color={color}>{value[k]}</Text>
+          </Text>
+        ) : null
       const [fill, rest] = ctxCells(pct, CTX_CELLS)
-      row1 = (
-        <Box flexDirection="row" alignItems="center" gap={1} width={width}>
-          <Text color={dim}>ctx</Text>
-          {Svg ? (
-            <Svg source={ctxSvg(pct, CTX_PX)} alt={`context ${pct}% used`} width={CTX_PX} height={12} />
-          ) : (
-            <Text>
-              <Text color={ctxColor(pct)}>{fill}</Text>
-              <Text color={dim} dimColor>
-                {rest}
-              </Text>
-            </Text>
-          )}
-          <Text color={text}>{`${pct}%`}</Text>
+      const ctxBar = Svg ? (
+        <Svg source={ctxSvg(pct, CTX_PX)} alt={`context ${pct}% used`} width={CTX_PX} height={12} />
+      ) : (
+        <Text>
+          <Text color={ctxColor(pct)}>{fill}</Text>
+          <Text color={dim} dimColor>
+            {rest}
+          </Text>
+        </Text>
+      )
+      stats = (
+        <Box flexDirection="row" alignItems="center" justifyContent="space-between" width={width} paddingRight={clear}>
+          <Box flexDirection="row" gap={2}>
+            {stat('cost')}
+            {stat('tokens')}
+            {stat('agent')}
+            {stat('turns')}
+          </Box>
+          <Box flexDirection="row" alignItems="center" gap={2}>
+            {shown.includes('bar') ? (
+              <Box flexDirection="row" alignItems="center" gap={1}>
+                <Text color={dim}>ctx</Text>
+                {ctxBar}
+                <Text color={text}>{value.ctx}</Text>
+              </Box>
+            ) : (
+              stat('ctx')
+            )}
+            {u.limits.map(l => stat(l.label, l.pct > HIGH ? ctxColor(l.pct) : text))}
+            {shown.includes('compact') ? <Button key="compact" label="Compact" onPress={() => runCompact($)} /> : null}
+          </Box>
         </Box>
       )
-      if (fit.chips) {
-        const chip = (label: string, value: string) => (
-          <Text>
-            <Text color={dim}>{`${label} `}</Text>
-            <Text color={text}>{value}</Text>
-          </Text>
-        )
-        chips = (
-          <Box flexDirection="row" gap={2} width={width}>
-            {chip('cost', `$${u.costUsd.toFixed(2)}`)}
-            {chip('tokens', compactNumber(u.tokensTotal))}
-            {chip('agent', duration(u.agentTimeMs))}
-            {chip('turns', String(u.turns))}
-          </Box>
-        )
-      }
     }
 
     let flow = null
@@ -286,8 +349,7 @@ export const registerBand = (on: On) => {
 
     return (
       <Box flexDirection="column" width={width}>
-        {row1}
-        {chips}
+        {stats}
         {flow}
         {pulse}
       </Box>

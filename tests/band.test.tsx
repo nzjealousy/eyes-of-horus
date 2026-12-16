@@ -1,8 +1,9 @@
 import type { EngineInterface, On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-import { budget, compactNumber, ctxCells, ctxColor, ctxSvg, dashboardVisible, duration, progressRuns, progressSvg, progressView } from '../hooks/band'
-import { aqua, err, gold, panelHi, purple, purpleDim } from '../hooks/theme'
+import { budget, compactNumber, ctxCells, ctxColor, ctxSvg, dashboardVisible, duration, fitStats, progressRuns, progressSvg, progressView } from '../hooks/band'
+import type { Stat } from '../hooks/band'
+import { err, gold, panelHi, purple, text } from '../hooks/theme'
 import type { HorusProgress } from '../types'
 
 const BAND = (bodyColumns = 80, maxRows = 12) =>
@@ -10,7 +11,7 @@ const BAND = (bodyColumns = 80, maxRows = 12) =>
     plugin: 'eyes-of-horus',
     component: 'AbovePrompt',
     requestId: 'above-prompt',
-    props: { hasSurvey: false, isWorking: false, maxRows, bodyColumns, scroll: { offset: 0, bodyRows: maxRows - 1 }, view: {} },
+    props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows, bodyColumns, scroll: { offset: 0, bodyRows: maxRows - 1 }, view: {} },
   }) as const
 
 const flow = (over: Partial<HorusProgress> = {}): HorusProgress => ({
@@ -44,14 +45,35 @@ test('compact numbers and durations', () => {
   expect(duration(-5)).toBe('0s')
 })
 
-test('row budget drops chips, then the progress header, never the rail', () => {
-  expect(budget(10, true, 'active')).toEqual({ chips: true, detail: true, rows: 6 })
-  expect(budget(5, true, 'active')).toEqual({ chips: false, detail: true, rows: 5 })
-  expect(budget(4, true, 'active')).toEqual({ chips: false, detail: false, rows: 4 })
+test('row budget: one stats row; the progress header drops, never the stats or the rail', () => {
+  expect(budget(10, true, 'active')).toEqual({ detail: true, rows: 5 })
+  expect(budget(5, true, 'active')).toEqual({ detail: true, rows: 5 })
+  expect(budget(4, true, 'active')).toEqual({ detail: false, rows: 4 })
   // Past the minimum the tree scrolls; the rail row is still counted.
   expect(budget(1, true, 'active').rows).toBe(4)
-  expect(budget(2, false, 'none')).toEqual({ chips: false, detail: false, rows: 2 })
-  expect(budget(4, true, 'done')).toEqual({ chips: false, detail: false, rows: 4 })
+  expect(budget(10, true, 'none')).toEqual({ detail: false, rows: 3 })
+  expect(budget(2, false, 'none')).toEqual({ detail: false, rows: 2 })
+  expect(budget(4, true, 'done')).toEqual({ detail: false, rows: 4 })
+})
+
+test('the stats row never outgrows its width, 1 to 120 columns, and drops in the agreed order', () => {
+  // "cost $12345.67", "tokens 1234.5M", "agent 123h 59m", "turns 12345", "ctx 100%", "5h 100%", "7d 100%", [ Compact ].
+  const widths: Record<Stat, number> = { cost: 14, tokens: 14, agent: 14, turns: 11, ctx: 8, bar: 8, '5h': 7, '7d': 7, compact: 11 }
+  const order: Stat[] = ['turns', 'agent', 'tokens', 'bar', '7d', '5h', 'cost', 'compact', 'ctx']
+  for (const given of [widths, { ...widths, compact: undefined }, { ...widths, '5h': undefined, '7d': undefined }]) {
+    const all = order.filter(s => given[s] !== undefined)
+    // Two cells between items, one between the ctx label, the bar and the percent.
+    const size = (list: Stat[]) => list.reduce((n, s) => n + (given[s] ?? 0), 0) + 2 * Math.max(0, list.length - 1) - (list.includes('bar') ? 1 : 0)
+    for (let cols = 1; cols <= 120; cols++) {
+      const kept = fitStats(cols, given)
+      expect(size(kept)).toBeLessThan(cols + 1)
+      // The end of the order is kept, and nothing is dropped that had room.
+      expect(kept).toEqual(all.slice(all.length - kept.length))
+      if (kept.length < all.length) expect(size(all.slice(all.length - kept.length - 1))).toBeGreaterThan(cols)
+    }
+    expect(fitStats(120, given)).toEqual(all)
+  }
+  expect(fitStats(30, widths)).toEqual(['compact', 'ctx'])
 })
 
 test('a running shell hides the dashboard', () => {
@@ -104,7 +126,100 @@ test('ctx bar: colour thresholds, svg fill, terminal cells', () => {
   expect(ctxCells(-5, 4)).toEqual(['', '────'])
 })
 
+// The engine's figures beneath the plugin: `measure` pushes them through core, as a turn's end does.
+function measuring(on: On) {
+  const { clock } = engine(on)
+  const ran: string[] = []
+  const toasts: string[] = []
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
+  return { clock, ran, toasts }
+}
+const measure = ($: { session: { measure: unknown } }, percent: number, limits: Record<string, number> = {}) =>
+  ($.session.measure as (i: object) => Promise<unknown>)({
+    context: { window: 200_000, tokens: percent * 2000, percent },
+    rateLimits: Object.entries(limits).map(([kind, percentUsed]) => ({ kind, percentUsed })),
+    cost: { usd: 11.47 },
+    changed: ['context', 'rateLimits', 'cost'],
+  })
+
 for (const surface of ['terminal', 'desktop'] as const) {
+  test(`one stats row on ${surface}: counts, context and plan limits, with a high limit coloured`, async ($, on) => {
+    measuring(on)
+    await measure($, 42, { five_hour: 40, seven_day: 95 })
+    const ui = await $.ui.mount({ ...BAND(120), surface })
+    for (const t of ['cost $11.47', 'tokens 0', 'agent 0s', 'turns 0', '5h 40%', '7d 95%']) expect(await ui.find({ type: 'Text', text: t })).toBeDefined()
+    if (surface === 'desktop') expect((await ui.find({ type: 'Svg' }))?.props.alt).toBe('context 42% used')
+    else expect(await ui.find({ type: 'Text', text: '━━━─────' })).toBeDefined()
+    const color = async (value: RegExp) => (await ui.findAll({ type: 'Text', text: value })).map(t => t.props.color)
+    expect(await color(/^42%$/)).toEqual([text])
+    expect(await color(/^40%$/)).toEqual([text])
+    expect(await color(/^95%$/)).toEqual([err])
+    await ui.unmount()
+  })
+
+  test(`no plan limits, none drawn on ${surface}; a narrow row keeps the context and the button`, async ($, on) => {
+    measuring(on)
+    await measure($, 80)
+    let ui = await $.ui.mount({ ...BAND(120), surface })
+    expect(await ui.find({ type: 'Text', text: /5h|7d/ })).toBeUndefined()
+    await ui.unmount()
+    await measure($, 80, { five_hour: 40, seven_day: 33 })
+    ui = await $.ui.mount({ ...BAND(30), surface })
+    expect(await ui.find({ type: 'Text', text: 'ctx 80%' })).toBeDefined()
+    expect(await ui.find({ type: 'Button', key: 'compact' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /cost|tokens|agent|turns|5h|7d/ })).toBeUndefined()
+    expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test(`Compact on ${surface}: from 70 percent, not in a turn; a press runs compact once and hides it until the run ends`, async ($, on) => {
+    const { clock, ran, toasts } = measuring(on)
+    let started = () => {}
+    let end = () => {}
+    let fail = false
+    on('command.run', async (_, e) => {
+      ran.push(e.command)
+      started()
+      await new Promise<void>(done => (end = done))
+      if (fail) throw new Error('boom')
+      return { text: 'Compacted' }
+    })
+    const base = BAND(120)
+    const button = async (isWorking = false) => {
+      const ui = await $.ui.mount({ ...base, props: { ...base.props, isWorking }, surface })
+      const b = await ui.find({ type: 'Button', key: 'compact' })
+      await ui.unmount()
+      return b
+    }
+    await measure($, 69)
+    expect(await button()).toBeUndefined()
+    await measure($, 70)
+    expect(await button(true)).toBeUndefined()
+    expect((await button())?.text).toContain('Compact')
+
+    for (fail of [false, true]) {
+      ran.length = 0
+      const ui = await $.ui.mount({ ...base, surface })
+      await Promise.all([ui.press({ key: 'compact' }), ui.press({ key: 'compact' })])
+      expect(ran).toEqual([]) // the press only sets the timer
+      await ui.unmount()
+      const running = new Promise<void>(done => (started = done))
+      const run = clock.advance(1)
+      await running
+      expect(await button()).toBeUndefined()
+      end()
+      await run
+      expect(await button()).toBeDefined()
+      expect(ran).toEqual(['compact'])
+    }
+    expect(toasts.length).toBe(1)
+    expect(toasts[0]).toContain('Horus: compacting failed (')
+  })
+
   test(`band on ${surface}: dashboard, no buttons, rail`, async ($, on) => {
     engine(on)
     const ui = await $.ui.mount({ ...BAND(), surface })

@@ -14,7 +14,12 @@ A realistic ASCII eye sits centred under the latest reply: a photo-like crop of 
 
 ### The dashboard band
 
-A band above the prompt holds a context bar, cost, token, agent-time and turn counts, a progress bar for the [orchestrator](#the-agents-and-the-orchestrator), and a heartbeat trace that speeds up while Claude works.
+A band above the prompt holds one row of figures, a progress bar for the [orchestrator](#the-agents-and-the-orchestrator), and a heartbeat trace that speeds up while Claude works.
+
+- On the left of the row: cost, tokens, agent time and turns.
+- On the right: how full the context is, measured against the point where Claude Code compacts, and how much of your plan's 5 hour and 7 day limits is used. The limits do not show without a subscription.
+- From 70% context a Compact button appears between turns. It runs Claude Code's own `/compact`. In the terminal, click it where clicks are reported, or focus the band with ctrl+x tab, move to the button with Tab and press Enter.
+- A narrow window drops figures one by one, the context percent last.
 
 ### The Gods pane
 
@@ -142,6 +147,7 @@ Installed through `horus-kit`? The same two commands update the mod, and `claude
 - Voice-over needs a system speech synthesizer; without one it shows subtitles only.
 - The eye follows the pointer only while the pointer is over it.
 - On some desktop fonts the eye's rows are wider than the app expects and wrap; `/horus-fit 20` leaves a fifth of the width free (see Commands).
+- If you change the auto-compact window in the middle of a session, the context percent follows after the next compaction, model change or new session.
 - Animations ignore the system reduced-motion setting by design; use `/horus-motion off`.
 - Tested on desktop app 4.23118 with engine 2.1.317. Since then the mod also tries the newer `$.theme.set` backdrop call first (engine 2.1.319 removed `$.ui.backdrop`); the Temple and the always-on animations have not yet been checked in the real app.
 
@@ -149,6 +155,7 @@ Installed through `horus-kit`? The same two commands update the mod, and `claude
 
 - No network calls and no shell commands.
 - It reads no files.
+- It runs one command, Claude Code's own `/compact`, and only when you press Compact.
 - Log labels are cleaned of control characters, and credentials (`token=`, `Bearer ...`, `user:pass@`) are masked. The log shows a tool's name and description only for shell tools.
 - The log for a session is saved in the app's plugin store: the newest 100 entries, for the last 5 sessions, so `claude --resume` brings it back.
 - Each of the plugin's own five agents (`eyes-of-horus:ra`, `:anubis`, `:horus`, `:thoth` and `:bastet`) gets a short line added to its prompt asking for terse answers and step reports. Other agents' prompts are left alone.

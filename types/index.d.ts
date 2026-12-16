@@ -37,10 +37,20 @@ export type HorusProgress = {
   finishedAt?: number
 }
 
+/** One plan limit as the band draws it: whole percent used. */
+export type HorusLimit = { label: '5h' | '7d'; pct: number }
+
 export type HorusUsage = {
+  /** Percent of the compaction window (`compactAt`) in use, or of the model's whole window when there is none. */
   contextPct: number
   contextUsed: number
   contextMax: number
+  /** The compaction window in tokens; 0 until it is known. */
+  compactAt: number
+  /** The model and window `compactAt` was read for; '' to have it read again. */
+  compactFor: string
+  /** The plan's 5 hour and 7 day windows, those that have a reading, in that order. */
+  limits: HorusLimit[]
   tokensTotal: number
   costUsd: number
   agentTimeMs: number

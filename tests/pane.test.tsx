@@ -126,7 +126,7 @@ test('card layout: at 30..60 columns every text stays in its slot, clear of the 
     const p = plannedLayout(W, { key: 'p', depth: 0, tier: 'medium', type: 'medium', title: 'A planned task with a fairly long title that goes on', status: 'pending' })
     fits(X0 + textWidth(p.title, 13), W - 26)
     fits(textWidth(p.who, 11) + 6 + textWidth(p.meta, 11), p.lineW)
-    const use = { contextPct: 0, contextUsed: 0, contextMax: 0, tokensTotal: 123_456_789, costUsd: 1234.5, agentTimeMs: 3_599_000, turns: 1 }
+    const use = { contextPct: 0, contextUsed: 0, contextMax: 0, compactAt: 0, compactFor: '', limits: [], tokensTotal: 123_456_789, costUsd: 1234.5, agentTimeMs: 3_599_000, turns: 1 }
     const h = headerLayout(W, 'Gods pane overlap fix for the Eyes of Horus mod', use)
     fits(textWidth('Gods', 14) + textWidth(h.rest, 14), W - TOGGLE_W - 8) // left of the Collapse corner
     for (const v of h.values) fits(textWidth(v, 15), h.tw - 12)
@@ -149,7 +149,7 @@ test('the running clock ticks inside the Svg: digit columns delayed by the elaps
 })
 
 test('header: the Time value starts at its tile edge in both formats, ticking or still', async () => {
-  const use = { contextPct: 0, contextUsed: 0, contextMax: 0, tokensTotal: 0, costUsd: 0, agentTimeMs: 65_000, turns: 1 }
+  const use = { contextPct: 0, contextUsed: 0, contextMax: 0, compactAt: 0, compactFor: '', limits: [], tokensTotal: 0, costUsd: 0, agentTimeMs: 65_000, turns: 1 }
   const edge = 2 * (100 + 6) + 9 // the third tile of a 312 px header, plus the tiles' 9 px inset
   const svg = headerSvg(312, '', use, 0)
   expect(svg).toContain('height="90"')
@@ -227,7 +227,7 @@ const PANE = {
 
 // The state beneath the plugin: seeded values (unwrapped); any other key (the pane's folds) is the kit's own store.
 function seed(on: On, values: Record<string, unknown>) {
-  const shapes: Record<string, string> = { agents: 'agents-2', progress: 'progress-2', sessionLog: 'log-2', usage: 'usage-1' }
+  const shapes: Record<string, string> = { agents: 'agents-2', progress: 'progress-2', sessionLog: 'log-2', usage: 'usage-2' }
   on('state.get', (_, e, next) => {
     const shape = shapes[e.key]
     // An unshaped key (phase, phaseSince) is seeded raw when given; otherwise the kit's store answers.

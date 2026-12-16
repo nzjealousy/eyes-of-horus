@@ -1,10 +1,11 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, On, SessionContextUsage, SessionCost, ToolSpec } from 'claude-code'
+import type { EngineInterface, On, SessionRateLimit, SessionUsage, ToolSpec } from 'claude-code'
 
 import { GOD_TIERS, godId, tierOf, tierOfGod } from './gods'
 import type {
   HorusAgent,
   HorusInflight,
+  HorusLimit,
   HorusLogEntry,
   HorusLogKind,
   HorusPhase,
@@ -23,10 +24,11 @@ export const terminalBusy = atom({ plugin: 'eyes-of-horus', key: 'terminalBusy' 
 export const agents = atom({ plugin: 'eyes-of-horus', key: 'agents' } as const, [], { shape: 'agents-2' })
 // progress-2: gained finishedAt; progress-1 values read as absent.
 export const progress = atom({ plugin: 'eyes-of-horus', key: 'progress' } as const, null, { shape: 'progress-2' })
+// usage-2: gained compactAt, compactFor and limits; usage-1 values read as absent.
 export const usage = atom(
   { plugin: 'eyes-of-horus', key: 'usage' } as const,
-  { contextPct: 0, contextUsed: 0, contextMax: 0, tokensTotal: 0, costUsd: 0, agentTimeMs: 0, turns: 0 },
-  { shape: 'usage-1' },
+  { contextPct: 0, contextUsed: 0, contextMax: 0, compactAt: 0, compactFor: '', limits: [], tokensTotal: 0, costUsd: 0, agentTimeMs: 0, turns: 0 },
+  { shape: 'usage-2' },
 )
 export const voice = atom(
   { plugin: 'eyes-of-horus', key: 'voice' } as const,
@@ -249,15 +251,41 @@ async function addAgent($: $, id: string, rawType: string, rawTitle: string) {
   if (isNew) await log($, 'agent', title || type, { id: `agent:${id}`, status: 'running', agentId: id })
 }
 
-async function saveContext($: $, context: SessionContextUsage, cost?: SessionCost) {
-  const derived = context.tokens !== undefined && context.window > 0 ? Math.round((context.tokens / context.window) * 100) : undefined
-  await update($, usage, u => ({
-    ...u,
-    contextPct: context.percent ?? derived ?? u.contextPct,
-    contextUsed: context.tokens ?? u.contextUsed,
-    contextMax: context.window,
-    costUsd: cost?.usd ?? u.costUsd,
-  }))
+/** Percent of the context in use: of the compaction window when that is the smaller one, as compaction comes first there. */
+export function contextPercent(tokens: number, window: number, compactAt: number): number {
+  const max = compactAt > 0 && compactAt < window ? compactAt : window
+  return max > 0 ? Math.min(100, Math.max(0, Math.round((tokens / max) * 100))) : 0
+}
+
+const LIMITS = [['five_hour', '5h'], ['seven_day', '7d']] as const
+export const limitsOf = (list: readonly SessionRateLimit[]): HorusLimit[] =>
+  LIMITS.flatMap(([kind, label]) => list.filter(l => l.kind === kind).slice(0, 1).map(l => ({ label, pct: Math.round(l.percentUsed) })))
+
+async function saveUsage($: $, { context, rateLimits, cost }: Pick<SessionUsage, 'context' | 'rateLimits' | 'cost'>) {
+  // A `session.measure` never carries the breakdown that names the compaction window, so the window is kept and asked
+  // for only when the model or its window changed, or a compaction blanked `compactFor`. Asking raises no measurement.
+  // shortcut: an auto-compact window changed in the settings shows only after one of those; hook the change if it matters.
+  const key = `${await $.session.model().catch(() => '')}:${context.window}`
+  const old = await read($, usage)
+  let found = context.breakdown?.rawMaxTokens
+  if (found === undefined && old.compactFor === key) found = old.compactAt
+  found ??= (await $.session.usage({ breakdown: 'summary' }).catch(() => undefined))?.context.breakdown?.rawMaxTokens
+  // Not answered: the last figure stands while the model's window is the same, and the next event asks again.
+  const compactAt = found ?? (old.contextMax === context.window ? old.compactAt : 0)
+  await update($, usage, u => {
+    // No count before the live window's first response (a fresh session, or one just compacted): the last one known stands.
+    const used = context.tokens ?? u.contextUsed
+    return {
+      ...u,
+      contextPct: contextPercent(used, context.window, compactAt),
+      contextUsed: used,
+      contextMax: context.window,
+      compactAt,
+      compactFor: found === undefined ? '' : key,
+      limits: limitsOf(rateLimits),
+      costUsd: cost?.usd ?? u.costUsd,
+    }
+  })
 }
 
 // The log's copy in $.store under `log:<session id>`; `logs` lists the ids kept, oldest first.
@@ -299,9 +327,9 @@ export const registerCore = (on: On) => {
     const started = await next(e)
     for (const tool of TOOLS) await safe(() => $.tool.register(tool))
     await safe(async () => {
-      const u = await $.session.usage().catch(() => undefined)
+      const u = await $.session.usage({ breakdown: 'summary' }).catch(() => $.session.usage()).catch(() => undefined)
       if (u) {
-        await saveContext($, u.context, u.cost)
+        await saveUsage($, u)
         await update($, usage, x => ({ ...x, startedAt: u.startedAt }))
       }
     })
@@ -465,7 +493,20 @@ export const registerCore = (on: On) => {
   })
 
   on('session.measure', async ($, e, next) => {
-    await safe(() => saveContext($, e.context, e.cost))
+    await safe(() => saveUsage($, e))
     return next(e)
+  })
+
+  // Right after a compaction the engine has no count until the next response: the compaction's own figure stands in.
+  on('session.compact', async ($, e, next) => {
+    const r = await next(e)
+    if (e.agentId === undefined && e.trigger !== 'precompute' && r.skip === undefined)
+      await safe(() =>
+        update($, usage, u => {
+          const used = r.tokensAfter ?? 0
+          return { ...u, contextUsed: used, contextPct: contextPercent(used, u.contextMax, u.compactAt), compactFor: '' }
+        }),
+      )
+    return r
   })
 }

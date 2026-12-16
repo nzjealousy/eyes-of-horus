@@ -1,4 +1,4 @@
-// The controls the Gods pane (Hall of Truth) and the Temple share: the two-click Stop Buttons and opening a chamber.
+// The controls the Gods pane (its Activity log) and the Temple share: the two-click Stop Buttons and opening a chamber.
 import { atom, update } from 'claude-code'
 import type { ButtonProps, ElementConstructor, EngineInterface, TextProps } from 'claude-code'
 
@@ -11,8 +11,8 @@ const armedStop = atom({ plugin: 'eyes-of-horus', key: 'armedStop' } as const, c
 const chamber = atom({ plugin: 'eyes-of-horus', key: 'chamber' } as const, core.chamber.initial)
 
 /**
- * A press that focuses `agentId`'s chamber and opens the Temple (temple.tsx draws it): a Gods card's ↗ and a Hall of
- * Truth agent row. The press is the person's own, so the pane is placed at any width; a refused open is toasted.
+ * A press that focuses `agentId`'s chamber and opens the Temple (temple.tsx draws it): a Gods card's ↗ and an
+ * Activity agent row. The press is the person's own, so the pane is placed at any width; a refused open is toasted.
  */
 export function openChamber($: EngineInterface, agentId: string) {
   return async () => {

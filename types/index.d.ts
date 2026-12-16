@@ -76,14 +76,17 @@ export type HorusLogEntry = {
   label: string
   /** turnSeq when the entry was logged. */
   turn: number
-  /** Tools and agents only: running until the call or the agent's turn ends. */
+  /**
+   * A tool or an agent: running until the call or the agent's turn ends. A reply: how its turn ended, done with an
+   * answer or failed without one (absent in logs from before it was recorded); its `at` is the turn's start.
+   */
   status?: HorusAgentStatus
   endedAt?: number
   /** The subagent that ran the tool, or the agent the entry stands for. */
   agentId?: string
 }
 
-/** The Hall of Truth's filter chips. */
+/** The Activity log's filter chips. */
 export type HorusHallFilter = 'all' | 'main' | 'agents' | 'tools'
 
 /** A main-loop tool call in flight (core-internal bookkeeping for `phase` and `terminalBusy`). */
@@ -112,13 +115,13 @@ declare module 'claude-code' {
       motion: boolean
       /** Written by `/horus-fit` (doctor.ts): percent of the eye's width left free, 0 to 40 (default 0). */
       fitSlack: number
-      /** Written by the pane (core resets it on /clear): the Hall of Truth's filter chip. */
+      /** Written by the pane (core resets it on /clear): the Activity log's filter chip. */
       hallFilter: HorusHallFilter
       /** Written by the pane (core resets it on /clear): turns the user folded by hand; n >= 0 opened turn n, n < 0 closed turn -n-1. */
       hallOpen: Shaped<number[]>
       /** Written by the pane and the Temple (core resets it on /clear): the Stop Button awaiting its confirming press ('turn', `agent:<agentId>`), '' none. */
       armedStop: string
-      /** Written by the pane (a card's ↗ or a Hall of Truth agent row), the Temple, and core on /clear: the agent id whose chamber the Temple focuses, '' for the overview. */
+      /** Written by the pane (a card's ↗ or an Activity agent row), the Temple, and core on /clear: the agent id whose chamber the Temple focuses, '' for the overview. */
       chamber: string
     }
   }

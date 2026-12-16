@@ -49,7 +49,7 @@ export const paneCollapsed = atom(
 export const motion = atom({ plugin: 'eyes-of-horus', key: 'motion' } as const, true)
 /** Percent of the eye's width left free (`/horus-fit`, doctor.ts), 0 to 40: for a font wider than the app's cell estimate, whose rows wrap. */
 export const fitSlack = atom({ plugin: 'eyes-of-horus', key: 'fitSlack' } as const, 0)
-/** The Hall of Truth's filter chip and the user's turn fold marks (see hall.ts isTurnOpen). Written by the pane (and reset on /clear). */
+/** The Activity log's filter chip and the user's turn fold marks (see hall.ts isTurnOpen). Written by the pane (and reset on /clear). */
 export const hallFilter = atom({ plugin: 'eyes-of-horus', key: 'hallFilter' } as const, 'all')
 export const hallOpen = atom({ plugin: 'eyes-of-horus', key: 'hallOpen' } as const, [], { shape: 'hall-open-1' })
 /** The Stop Button pressed once and awaiting its confirming press: 'turn', `agent:<agentId>`, or ''. Written by the pane (and reset on /clear). */
@@ -60,7 +60,7 @@ export const chamber = atom({ plugin: 'eyes-of-horus', key: 'chamber' } as const
 export const LOG_CAP = 400
 const REPORT_CAP = 400
 // The session log is kept in $.store per session (state is the host's, for this process only), so a resumed session
-// gets its Hall of Truth back. Only the newest STORED_SESSIONS sessions are kept: the store is capped at 4 MiB.
+// gets its Activity log back. Only the newest STORED_SESSIONS sessions are kept: the store is capped at 4 MiB.
 const STORED_SESSIONS = 5
 const STORED_ENTRIES = 100 // only the newest entries are saved: about a quarter of the cap, so each write stays small
 const AGENT_TOOL_CAP = 30
@@ -90,6 +90,19 @@ const firstLine = (s: string, max = 80) => redact(clean(s.trim().split('\n')[0] 
 export const reportOf = (answer: string) => {
   const s = redact(clean(answer)).replace(/\s+/g, ' ').trim()
   return s.length > REPORT_CAP ? s.slice(0, REPORT_CAP - 1) + '…' : s
+}
+// Blocks the harness puts ahead of the user's words, or sends as a prompt of their own.
+const HARNESS = /^<(system-reminder|task-notification|local-command-\w+|bash-(?:input|stdout|stderr)|launch-selected-element|side-sessions-event|ci-monitor-event)(?=[\s>])[^>]*>/
+/** The user's own words in a prompt: leading harness blocks gone, a slash command as its name, '' when nothing is left. */
+export function promptOf(text: string): string {
+  let s = text.trim()
+  for (let m = HARNESS.exec(s); m; m = HARNESS.exec(s)) {
+    const close = `</${m[1]}>`
+    const end = s.indexOf(close)
+    if (end < 0) return ''
+    s = s.slice(end + close.length).trim()
+  }
+  return /^<command-(?:name|message|args)>/.test(s) ? (/<command-name>([^<]*)/.exec(s)?.[1]?.trim() ?? '') : s
 }
 const str = (v: unknown) => (typeof v === 'string' ? v : undefined)
 // Model-written text kept as a short, control-free label.
@@ -188,7 +201,7 @@ export const withStatus = (p: HorusProgress, list: readonly HorusAgent[]): Horus
 
 const safe = (f: () => Promise<unknown>) => f().then(() => undefined, () => undefined)
 
-async function log($: $, kind: HorusLogKind, label: string, extra: Partial<Pick<HorusLogEntry, 'id' | 'status' | 'agentId'>> = {}) {
+async function log($: $, kind: HorusLogKind, label: string, extra: Partial<Pick<HorusLogEntry, 'id' | 'at' | 'status' | 'endedAt' | 'agentId'>> = {}) {
   const at = await $.clock.now()
   const turn = await read($, turnSeq)
   const entry: HorusLogEntry = { id: `${kind}:${turn}:${at}`, at, kind, label, turn, ...extra }
@@ -351,9 +364,8 @@ export const registerCore = (on: On) => {
       await update($, turnSeq, n => n + 1)
       await update($, turnId, () => e.turnId)
       await setPhase($, 'thinking')
-      // Harness blocks (`<task-notification>`, `<system-reminder>`, ...) arrive as prompts too; they are noise in the rail.
-      const text = e.text.trim()
-      if (text !== '' && !text.startsWith('<')) await log($, 'prompt', firstLine(text))
+      const text = promptOf(e.text)
+      if (text !== '') await log($, 'prompt', firstLine(text))
     })
     return next(e)
   })
@@ -462,7 +474,8 @@ export const registerCore = (on: On) => {
       await update($, tail, () => at)
       const turns = await $.session.turns()
       await update($, usage, u => ({ ...u, tokensTotal: u.tokensTotal + tokens, agentTimeMs: u.agentTimeMs + e.durationMs, turns }))
-      if (e.answer.trim() !== '') await log($, 'reply', firstLine(e.answer))
+      // Logged without an answer too: its status is how the request ended, its `at` when the turn began.
+      await log($, 'reply', firstLine(e.answer), { at: at - e.durationMs, status: e.reason === 'answer' ? 'done' : 'failed', endedAt: at })
     })
     if (e.agentId === undefined) await safe(() => storeLog($))
     return next(e)

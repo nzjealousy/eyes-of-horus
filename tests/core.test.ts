@@ -6,6 +6,7 @@ import {
   contextPercent,
   limitsOf,
   mergeProgress,
+  promptOf,
   agents,
   phase,
   progress,
@@ -123,6 +124,36 @@ test('harness blocks and blank prompts stay out of the session log', async ($, o
   const s = peek()
   expect(s.turnSeq).toBe(4) // still counted as turns
   expect(s.sessionLog.map(l => `${l.kind}:${l.label}`)).toEqual(['prompt:a < b?'])
+})
+
+test("a prompt is the user's own words: leading harness blocks go, ordinary text starting with < stays", () => {
+  const cases: [string, string][] = [
+    ['<system-reminder>\na <b> c\n</system-reminder>\n\nfix the log', 'fix the log'],
+    ['<system-reminder>x</system-reminder><ci-monitor-event id="1">y</ci-monitor-event> go', 'go'],
+    ['<launch-selected-element>\n<element tag="p">\n</launch-selected-element>\n\nremove this', 'remove this'],
+    ['<system-reminder>x</system-reminder>', ''],
+    ['<task-notification>cut off', ''],
+    ['<div> is broken', '<div> is broken'],
+    ['<my-event>a</my-event> never fires', '<my-event>a</my-event> never fires'],
+    ['why <system-reminder>x</system-reminder>', 'why <system-reminder>x</system-reminder>'],
+    ['<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>', '/compact'],
+    ['<command-message>flow</command-message>\n<command-name>/flow</command-name>\n<command-args>go</command-args>', '/flow'],
+  ]
+  expect(cases.map(([text]) => promptOf(text))).toEqual(cases.map(([, words]) => words))
+})
+
+test("a main turn's end is logged with how it ended and when it began, with or without an answer", async ($, on) => {
+  const { clock, peek } = engine(on)
+  await $.turn.start({ text: '<system-reminder>x</system-reminder>go', turnId: 't1' })
+  await clock.advance(5000)
+  await $.turn.complete({ answer: '', durationMs: 5000, isAborted: true, turnId: 't1', reason: 'aborted', usage: USAGE })
+  await $.turn.start({ text: '', turnId: 't2' })
+  await $.turn.complete({ answer: 'Done.', durationMs: 400, isAborted: false, turnId: 't2', reason: 'answer', usage: USAGE })
+  expect(peek().sessionLog.map(({ id: _, ...l }) => l)).toEqual([
+    { at: 1000, kind: 'prompt', label: 'go', turn: 1 },
+    { at: 1000, kind: 'reply', label: '', turn: 1, status: 'failed', endedAt: 6000 },
+    { at: 5600, kind: 'reply', label: 'Done.', turn: 2, status: 'done', endedAt: 6000 },
+  ])
 })
 
 test('a response row outside a turn leaves the phase idle', async ($, on) => {

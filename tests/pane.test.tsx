@@ -274,8 +274,8 @@ test('the pane draws cards and the rail, and a press opens the agent in the Temp
 
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect((await ui.find({ type: 'Text', text: /turns 3 · 02:05 · ctx 42%/ }))?.text).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: 'make it so' })).toBeDefined()
+    expect((await ui.find({ type: 'Text', text: '3 requests · 2 min · context 42% full' }))?.text).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: '"make it so"' })).toBeDefined()
     // Compact rows: no │ connector rows between entries (there used to be 2 for these 3 entries).
     expect((await ui.findAll({ type: 'Text', text: '│' })).length).toBe(0)
     if (surface === 'terminal') {
@@ -289,8 +289,9 @@ test('the pane draws cards and the rail, and a press opens the agent in the Temp
       const alts = (await ui.findAll({ type: 'Svg' })).map(s => [String(s.props.alt), String(s.props.source)] as const)
       expect(alts.find(([a]) => a.startsWith('Done task'))?.[0]).toContain(', 00:03')
       expect(alts.find(([a]) => a.startsWith('Build the very long'))?.[1]).toContain('animation-delay:-65s')
-      // The Hall's turn header and Read row now carry their own times as Text, on purpose; the cards' (00:03, 01:05) stay in their Svgs.
-      expect((await ui.findAll({ type: 'Text', text: /^\d\d:\d\d$/ })).map(t => t.text)).toEqual(['00:00', '00:00'])
+      // The log's header and Read row carry their times in words as Text; the cards' (00:03, 01:05) stay in their Svgs.
+      expect(await ui.find({ type: 'Text', text: /^\d\d:\d\d$/ })).toBeUndefined()
+      expect((await ui.findAll({ type: 'Text', text: /^\d+s$/ })).map(t => t.text)).toEqual(['0s', '0s'])
       expect(await ui.find({ type: 'Client' })).toBeUndefined()
     }
     // The open control draws only its arrow (a desktop draws a Button's label as text).
@@ -321,7 +322,7 @@ test('desktop: header tiles, one Svg per card, groups and a planned card; termin
   for (const label of ['Running · 1', 'Finished · 1', 'Planned · 1']) expect(alts).toContain(label)
   // No drawing carries the old dot grid.
   for (const s of svgs) expect(String(s.props.source)).not.toContain('<pattern id="d"')
-  expect(String(svgs.at(-1)?.props.alt)).toBe('◈ idle')
+  expect(String(svgs.at(-1)?.props.alt)).toBe('Idle: waiting for you')
   await desk.unmount()
 
   const term = await $.ui.mount({ ...PANE, surface: 'terminal' })
@@ -331,19 +332,19 @@ test('desktop: header tiles, one Svg per card, groups and a planned card; termin
   await term.unmount()
 })
 
-// On desktop a Hall Button holds only its mark (the native control ignores Text colour), the coloured Text beside it;
+// On desktop a log Button holds only its mark (the native control ignores Text colour), the coloured Text beside it;
 // these read the pair back as the one line the terminal draws.
 type Finder = { find: (q: Record<string, unknown>) => Promise<{ text?: string } | undefined> }
-const headOf = async (ui: Finder, surface: string, n: number) =>
+const headOf = async (ui: Finder, surface: string, n: 1 | 2) =>
   surface === 'desktop'
-    ? `${(await ui.find({ key: `turn:${n}` }))?.text}${(await ui.find({ type: 'Text', text: new RegExp(`^ turn ${n} ·`) }))?.text}`
+    ? `${(await ui.find({ key: `turn:${n}` }))?.text}${(await ui.find({ type: 'Text', text: n === 2 ? ' ● ' : ' ✓ ' }))?.text}${(await ui.find({ type: 'Text', text: n === 2 ? '"go on"' : '"make it so"' }))?.text}`
     : (await ui.find({ key: `turn:${n}` }))?.text
 const titleOf = async (ui: Finder, surface: string) =>
   surface === 'desktop'
-    ? `${(await ui.find({ key: 'session-toggle' }))?.text}${(await ui.find({ type: 'Text', text: / The Hall of Truth$/ }))?.text}`
+    ? `${(await ui.find({ key: 'session-toggle' }))?.text}${(await ui.find({ type: 'Text', text: / Activity$/ }))?.text}`
     : (await ui.find({ key: 'session-toggle' }))?.text
 
-test('The Hall of Truth and Gods fold and unfold', async ($, on) => {
+test('Activity and Gods fold and unfold', async ($, on) => {
   seed(on, SEEDED)
   // Each step mounts afresh, so the check reads what the press wrote without leaning on redraw timing.
   for (const surface of ['terminal', 'desktop'] as const) {
@@ -354,14 +355,14 @@ test('The Hall of Truth and Gods fold and unfold', async ($, on) => {
       return $.ui.mount({ ...PANE, surface })
     }
     let ui = await $.ui.mount({ ...PANE, surface })
-    expect(await titleOf(ui, surface)).toBe('▾ The Hall of Truth')
+    expect(await titleOf(ui, surface)).toBe('▾ Activity')
     expect((await ui.find({ key: 'agents-toggle' }))?.text).toBe('Collapse')
     await ui.unmount()
 
     ui = await press('session-toggle')
-    expect(await titleOf(ui, surface)).toBe('▸ The Hall of Truth')
-    expect(await ui.find({ type: 'Text', text: /turns 3/ })).toBeDefined() // the one-line stats stay
-    expect(await ui.find({ type: 'Text', text: 'make it so' })).toBeUndefined()
+    expect(await titleOf(ui, surface)).toBe('▸ Activity')
+    expect(await ui.find({ type: 'Text', text: /3 requests/ })).toBeDefined() // the one-line stats stay
+    expect(await ui.find({ key: 'turn:1' })).toBeUndefined()
     await ui.unmount()
 
     ui = await press('agents-toggle')
@@ -496,10 +497,10 @@ const HALL = {
   ],
 }
 
-test('Hall of Truth: turn headers, compact rows, Now line, filter chips and folds on both surfaces', async ($, on) => {
+test('Activity: request headers, plain steps, Now line, filter chips and folds on both surfaces', async ($, on) => {
   seed(on, HALL)
   for (const surface of ['terminal', 'desktop'] as const) {
-    // Tall enough that both turns, opened, fit the Hall's window.
+    // Tall enough that both turns, opened, fit the pane.
     const mount = () => $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 60, scroll: { offset: 0, bodyRows: 80 } }, surface })
     const press = async (key: string) => {
       const ui = await mount()
@@ -508,87 +509,129 @@ test('Hall of Truth: turn headers, compact rows, Now line, filter chips and fold
       return mount()
     }
     let ui = await mount()
-    // Turn 1 folded (older), turn 2 open (newest), with its counts and running time (61s..66s).
-    expect(await headOf(ui, surface, 1)).toBe('▸ turn 1 · 1 tool')
-    expect(await headOf(ui, surface, 2)).toBe('▾ turn 2 · 2 tools · 1 agent')
-    expect(await ui.find({ type: 'Text', text: '00:05' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: 'make it so' })).toBeUndefined()
-    // Rows: kind glyph, status glyph, the subagent's tool indented under its tier tag, durations.
-    expect(await ui.find({ type: 'Text', text: '  ⚙ ' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: 'careful ' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: 'Read · Tasks-ToDo.md' })).toBeDefined()
+    // Turn 2 first and open (newest), with its running time (61s..66s), turn 1 folded below it.
+    expect(await headOf(ui, surface, 1)).toBe('▸ ✓ "make it so"')
+    expect(await headOf(ui, surface, 2)).toBe('▾ ● "go on"')
+    expect((await ui.findAll({})).map(x => x.key).filter(k => k?.startsWith('turn:'))).toEqual(['turn:2', 'turn:1'])
+    expect(await ui.find({ type: 'Text', text: /^5s$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: '↳ ok' })).toBeUndefined()
+    // Rows: the agent by its god's name with its step count (its step folded away), the running command's description.
+    expect(await ui.find({ type: 'Text', text: 'Horus · ' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'Build · 1 step' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'Read Tasks-ToDo.md' })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /^List files$/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: '…' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: '00:02' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: '│' })).toBeUndefined()
-    // Filter chips: plain Buttons whose text is the name.
-    expect((await ui.find({ key: 'filter:all' }))?.text).toBe('All')
+    // Filter chips: plain Buttons whose text is the name, the chosen one in brackets.
+    expect((await ui.find({ key: 'filter:all' }))?.text).toBe('[All]')
     expect((await ui.find({ key: 'filter:tools' }))?.text).toBe('Tools')
     // Now line: the main loop's running tool, ticking.
     if (surface === 'terminal') {
-      expect(await ui.find({ type: 'Text', text: /◈ Bash · List files/ })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: /● Working · List files/ })).toBeDefined()
       expect((await ui.find({ type: 'Text', text: /\d\d:\d\d/, in: 'clock:now' }))?.text).toBe('00:03')
       await ui.advance(2000)
       expect((await ui.find({ type: 'Text', text: /\d\d:\d\d/, in: 'clock:now' }))?.text).toBe('00:05')
     } else {
       const now = (await ui.findAll({ type: 'Svg' })).at(-1)
-      expect(String(now?.props.alt)).toBe('◈ Bash · List files · 00:03')
+      expect(String(now?.props.alt)).toBe('● Working · List files · 00:03')
       expect(String(now?.props.source)).toContain('animation-delay:-3s')
       expect(await ui.find({ type: 'Client' })).toBeUndefined()
     }
     await ui.unmount()
 
-    // Main hides the subagent's rows; Agents hides the main tool and the prompt.
+    // Main hides the agent; Agents lists its steps under its tag and hides the main tool.
     ui = await press('filter:main')
-    expect(await ui.find({ type: 'Text', text: 'Read · Tasks-ToDo.md' })).toBeUndefined()
-    expect(await ui.find({ type: 'Text', text: 'Bash · List files' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'Build · 1 step' })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /^List files$/ })).toBeDefined()
     await ui.unmount()
     ui = await press('filter:agents')
-    expect(await ui.find({ type: 'Text', text: 'Read · Tasks-ToDo.md' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: 'go on' })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /^Horus $/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'Read Tasks-ToDo.md' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^2s$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^List files/ })).toBeUndefined()
     expect(await ui.find({ key: 'turn:1' })).toBeUndefined() // turn 1 holds no agent entry
     await ui.unmount()
     await (await press('filter:all')).unmount()
 
     // Opening old turn 1 shows its rows; closing it again hides them.
     ui = await press('turn:1')
-    expect(await headOf(ui, surface, 1)).toBe('▾ turn 1 · 1 tool')
-    expect(await ui.find({ type: 'Text', text: 'make it so' })).toBeDefined()
+    expect(await headOf(ui, surface, 1)).toBe('▾ ✓ "make it so"')
+    expect(await ui.find({ type: 'Text', text: '↳ ok' })).toBeDefined()
     await ui.unmount()
     ui = await press('turn:1')
-    expect(await ui.find({ type: 'Text', text: 'make it so' })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: '↳ ok' })).toBeUndefined()
     await ui.unmount()
   }
 })
 
-test('Now line in the pane: running agents by tier, with their clock (phase and idle variants: hall.test.ts)', async ($, on) => {
+test('Now line in the pane: running agents by name, with their clock (phase and idle variants: hall.test.ts)', async ($, on) => {
   const log = HALL.sessionLog.filter(l => l.id !== 'tu2')
   seed(on, { ...HALL, sessionLog: log })
   // 60 columns: the Now line's text gets W less the clock and the Stop slot.
   const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 60 }, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /◈ 1 agent running · careful/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /● 1 agent working · Horus/ })).toBeDefined()
   await ui.unmount()
   const app = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(String((await app.findAll({ type: 'Svg' })).at(-1)?.props.alt)).toBe('◈ 1 agent running · careful · 00:04')
+  expect(String((await app.findAll({ type: 'Svg' })).at(-1)?.props.alt)).toBe('● 1 agent working · Horus · 00:04')
   await app.unmount()
 })
 
 const SURFACES = ['terminal', 'desktop'] as const
 const TALL = { ...PANE.props, scroll: { offset: 0, bodyRows: 80 } }
 
-test('turn headers keep their duration but carry no bar strip, at any width, on both surfaces', async ($, on) => {
+test('request headers keep their duration but carry no bar strip, at any width, on both surfaces', async ($, on) => {
   seed(on, HALL)
   for (const surface of SURFACES)
     for (const bodyColumns of [40, 60, 120]) {
       const ui = await $.ui.mount({ ...PANE, props: { ...TALL, bodyColumns }, surface })
-      expect(await headOf(ui, surface, 2)).toBe('▾ turn 2 · 2 tools · 1 agent')
-      expect(await ui.find({ type: 'Text', text: '00:05' })).toBeDefined() // turn 2's time, 61..66 s
+      expect(await headOf(ui, surface, 2)).toBe('▾ ● "go on"')
+      expect(await ui.find({ type: 'Text', text: /^5s$/ })).toBeDefined() // turn 2's time, 61..66 s
       expect(await ui.find({ type: 'Text', text: /[━─]/ })).toBeUndefined()
       expect((await ui.findAll({ type: 'Svg' })).some(s => String(s.props.alt).endsWith('timeline'))).toBe(false)
       await ui.unmount()
     }
 })
 
-// 150 tool rows in one (open) turn: far more than the 20 body rows the pane has. The Hall draws them all and the pane
+// What the log says at each width: every line of it fits, counts and times survive the cut, and no mark is colour alone.
+const STORY = {
+  ...HALL,
+  phase: 'thinking',
+  turnSeq: 4,
+  agents: [A('a1', 'Rewrite', 'running', undefined, 'eyes-of-horus:horus')],
+  sessionLog: [
+    { id: 'p1', at: 1000, kind: 'prompt', label: 'need some head space above the gods in the pane please', turn: 1 },
+    { id: 'f1', at: 2000, kind: 'tool', label: 'Bash · Run the tests', turn: 1, status: 'failed', endedAt: 3000 },
+    { id: 'r1', at: 1000, kind: 'reply', label: '**Task:** Add head space', turn: 1, status: 'done', endedAt: 5000 },
+    { id: 'r2', at: 6000, kind: 'reply', label: 'Noted.', turn: 2, status: 'done', endedAt: 30_000 },
+    { id: 'p3', at: 31_000, kind: 'prompt', label: 'stop', turn: 3 },
+    { id: 'r3', at: 31_000, kind: 'reply', label: '', turn: 3, status: 'failed', endedAt: 32_000 },
+    { id: 'p4', at: 40_000, kind: 'prompt', label: 'make the log readable for an ordinary person, all of it', turn: 4 },
+    ...['a.ts', 'b.ts'].map((f, i) => ({ id: f, at: 41_000 + i, kind: 'tool', label: `Read · ${f}`, turn: 4, status: 'done', endedAt: 42_000 })),
+    { id: 'agent:a1', at: 43_000, kind: 'agent', label: 'Rewrite the whole of the log', turn: 4, status: 'running', agentId: 'a1' },
+    ...Array.from({ length: 24 }, (_, i) => ({ id: `s${i}`, at: 44_000, kind: 'tool', label: `Grep · ${i}`, turn: 4, status: 'done', endedAt: 44_000, agentId: 'a1' })),
+  ],
+}
+test('Activity as drawn: newest first, marks, counts and quotes, every line within the width, on both surfaces', async ($, on) => {
+  seed(on, STORY)
+  for (const surface of SURFACES)
+    for (const bodyColumns of [24, 46, 60]) {
+      const ui = await $.ui.mount({ ...PANE, props: { ...TALL, bodyColumns }, surface })
+      const all = await ui.findAll({})
+      // The header and row Boxes, and the loose lines between them: a request's counts and the gap after an open one.
+      const lines = all
+        .slice(all.findIndex(x => x.key === 'head:4'))
+        .filter(x => /^(head|row):/.test(x.key ?? '') || (x.type === 'Text' && /^( | {5}\d.*)$/.test(x.text)))
+        .map(x => x.text)
+      for (const l of lines) expect(l.length).toBeLessThanOrEqual(bodyColumns)
+      expect(lines.map(l => l.trim().slice(0, 3))).toEqual(['▾ ●', 'Rea', '● H', '', '▸ ✗', '▸ ✓', '▸ ✓', '1 s'])
+      const text = lines.join('\n')
+      expect(text).not.toContain('·  ·') // narrow, an agent's count goes before its title does
+      if (bodyColumns > 24) for (const s of ['…"', 'Read 2 files1s', ' · 24 steps', '"stop"1s', 'Background update24s', '1 step failed']) expect(text).toContain(s)
+      await ui.unmount()
+    }
+})
+
+// 150 tool rows in one (open) turn: far more than the 20 body rows the pane has. The log draws them all and the pane
 // scrolls natively; no "older"/"newer" counts are left in the stats line.
 const MANY = {
   ...HALL,
@@ -596,19 +639,18 @@ const MANY = {
     id: `m${i}`,
     at: 1000 + i,
     kind: 'tool',
-    label: `Read · file${i}.ts`,
+    label: `Edit · file${i}.ts`,
     turn: 1,
     status: 'done',
     endedAt: 1001 + i,
   })),
 }
 
-test('the Hall of Truth draws every process in the log, not a window of it, on both surfaces', async ($, on) => {
+test('Activity draws every process in the log, not a window of it, on both surfaces', async ($, on) => {
   seed(on, MANY)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 60 }, surface })
-    expect(await headOf(ui, surface, 1)).toBe('▾ turn 1 · 150 tools')
-    for (let i = 0; i < 150; i++) expect(await ui.find({ type: 'Text', text: `Read · file${i}.ts` })).toBeDefined()
+    for (let i = 0; i < 150; i++) expect(await ui.find({ type: 'Text', text: `Edited file${i}.ts` })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /older|newer/ })).toBeUndefined()
     await ui.unmount()
   }
@@ -758,7 +800,7 @@ test("the Stop Button's own TaskStop call is not logged and leaves the phase alo
   for (const k of ['sessionLog', 'phase', 'phaseSince', 'inflight', 'terminalBusy']) expect(written).not.toContain(k)
 })
 
-test('an agent row and its tools in the Hall of Truth open that agent in the Temple, as ↗ does; other rows stay plain', async ($, on) => {
+test('an agent row and its tools in Activity open that agent in the Temple, as ↗ does; other rows stay plain', async ($, on) => {
   seed(on, {
     agents: [A('a1', 'Worker', 'running')],
     sessionLog: [
@@ -778,6 +820,12 @@ test('an agent row and its tools in the Hall of Truth open that agent in the Tem
     if (e.key === 'chamber') focused.push(e.value)
     return next(e)
   })
+  // All holds the agent's row alone and the main loop's plain one; Agents lists the agent's steps too.
+  const chips = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await chips.findAll({ type: 'Button' })).map(x => x.key).filter(k => k?.startsWith('hall-agent:'))).toEqual(['hall-agent:1:agent:a1'])
+  expect(await chips.find({ type: 'Text', text: 'Searched for main' })).toBeDefined()
+  await chips.press({ key: 'filter:agents' })
+  await chips.unmount()
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     const keys = (await ui.findAll({})).map(x => x.key).filter((k): k is string => k?.startsWith('hall-agent:') === true)
@@ -786,13 +834,12 @@ test('an agent row and its tools in the Hall of Truth open that agent in the Tem
     // Desktop: the Button is a ↗ mark and the label a coloured Text beside it; terminal: the label is the Button's text.
     if (surface === 'desktop') {
       expect([(await ui.find({ key: keys[0]! }))?.text, (await ui.find({ key: keys[1]! }))?.text]).toEqual(['↗', '↗'])
-      expect(await ui.find({ type: 'Text', text: 'Worker' })).toBeDefined()
-      expect(await ui.find({ type: 'Text', text: 'Read · a.ts' })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: 'Worker · 1 step' })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: 'Read a.ts' })).toBeDefined()
     } else {
-      expect((await ui.find({ key: keys[0]! }))?.text).toBe('Worker')
-      expect((await ui.find({ key: keys[1]! }))?.text).toBe('Read · a.ts')
+      expect((await ui.find({ key: keys[0]! }))?.text).toBe('Worker · 1 step')
+      expect((await ui.find({ key: keys[1]! }))?.text).toBe('Read a.ts')
     }
-    expect(await ui.find({ type: 'Text', text: 'Grep · main' })).toBeDefined()
     for (const k of keys) await ui.press({ key: k })
     await ui.unmount()
   }

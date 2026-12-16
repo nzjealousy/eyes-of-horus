@@ -1,11 +1,11 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On } from 'claude-code'
 
-import type { HorusAgent, HorusLogKind, HorusProgress, HorusTaskStatus, HorusUsage } from '../types'
+import type { HorusAgent, HorusProgress, HorusTaskStatus, HorusUsage } from '../types'
 import { fmtElapsed } from './clients/agent-clock'
 import * as core from './core'
 import { GOD_H, GOD_TIERS, GOD_W, godGlyph, godName, godSvg, slaveKey, tierOf } from './gods'
-import { FILTER_LABEL, HALL_FILTERS, hallLines, headLabel, newestTurn, nowLine, toggleTurn } from './hall'
+import { FILTER_LABEL, fmtSpan, HALL_FILTERS, hallLines, nowLine, statsLine, toggleTurn } from './hall'
 import type { HallHead, HallRow } from './hall'
 import { motionCss, motionOn, setMotion } from './motion'
 import { openChamber, stopControls } from './stop'
@@ -27,13 +27,14 @@ const phase = atom({ plugin: 'eyes-of-horus', key: 'phase' } as const, core.phas
 const phaseSince = atom({ plugin: 'eyes-of-horus', key: 'phaseSince' } as const, core.phaseSince.initial)
 const hallFilter = atom({ plugin: 'eyes-of-horus', key: 'hallFilter' } as const, core.hallFilter.initial)
 const hallOpen = atom({ plugin: 'eyes-of-horus', key: 'hallOpen' } as const, core.hallOpen.initial, { shape: core.hallOpen.shape! })
+const turnSeq = atom({ plugin: 'eyes-of-horus', key: 'turnSeq' } as const, core.turnSeq.initial)
 const turnId = atom({ plugin: 'eyes-of-horus', key: 'turnId' } as const, core.turnId.initial)
 const armedStop = atom({ plugin: 'eyes-of-horus', key: 'armedStop' } as const, core.armedStop.initial)
 
 export const PANE_TITLE = 'The Field of Reeds (Aaru)'
 export const GODS_LABEL = 'Gods'
 export const SLAVES_LABEL = 'Slaves'
-export const HALL_LABEL = 'The Hall of Truth'
+export const HALL_LABEL = 'Activity'
 
 export type Card = {
   key: string
@@ -111,12 +112,6 @@ export const groupCards = (cards: readonly Card[]) => ({
 
 export const GLYPH: Record<HorusTaskStatus, string> = { running: '●', done: '✓', failed: '✗', pending: '○' }
 export const STATUS_COLOR: Record<HorusTaskStatus, string> = { running: T.aqua, done: T.ok, failed: T.err, pending: T.dim }
-export const KIND: Record<HorusLogKind, [string, string]> = {
-  prompt: ['❯', T.gold],
-  tool: ['⚙', T.aqua],
-  agent: ['◈', T.violet],
-  reply: ['✦', T.orbCore],
-}
 
 // Flat obsidian, with a faint gold Wedjat (eye of Horus).
 const BACKDROP_SVG =
@@ -562,7 +557,7 @@ export const registerPane = (on: On) => {
     const ui = $.ui.resolve(e)
     const { Box, Text, Button, Client } = ui
     const W = Math.max(20, e.props.bodyColumns)
-    const [list, flow, log, use, folded, moving, now, ph, phSince, filter, marks, tid, armed] = await Promise.all([
+    const [list, flow, log, use, folded, moving, now, ph, phSince, filter, marks, seq, tid, armed] = await Promise.all([
       read($, agents),
       read($, progress),
       read($, sessionLog),
@@ -574,6 +569,7 @@ export const registerPane = (on: On) => {
       read($, phaseSince),
       read($, hallFilter),
       read($, hallOpen),
+      read($, turnSeq),
       read($, turnId),
       read($, armedStop),
     ])
@@ -591,7 +587,7 @@ export const registerPane = (on: On) => {
       </Button>
     )
 
-    // ↗ (and a Hall of Truth agent row) focuses the agent's chamber and opens the Temple (stop.tsx openChamber).
+    // ↗ (and an Activity agent row) focuses the agent's chamber and opens the Temple (stop.tsx openChamber).
     const open = (agentId: string) => openChamber($, agentId)
     const agentsToggle = (
       <Button key="agents-toggle" plain dimColor onPress={() => fold('agents')}>
@@ -783,16 +779,17 @@ export const registerPane = (on: On) => {
       )
     }
 
-    // --- The Hall of Truth: a folding header, the Now line, the filter chips, the one-line stats, and every display
-    // line (turn headers and entry rows; the log holds core.LOG_CAP entries at most), scrolled by the pane itself.
+    // --- Activity: a folding header, the Now line, the filter chips, the one-line stats, and every display
+    // line (request headers and their rows; the log holds core.LOG_CAP entries at most), scrolled by the pane itself.
     const top = desktopTop() ?? terminalTop()
-    const lines = hallLines(log, filter, marks, now)
+    const lines = hallLines(log, filter, marks, now, ph === 'idle' ? undefined : seq)
 
-    // An agent's tag: its god tier, else its short type; undefined for an id the agents list no longer holds.
+    // An agent's tag: its god's name, else its short type; undefined for an id the agents list no longer holds.
     const agentType = (id: string) => list.find(a => a.id === id)?.type
     const tagOf = (id: string) => {
       const type = agentType(id)
-      return type === undefined ? undefined : (tierOf(type) ?? shortType(type))
+      const tier = type === undefined ? undefined : tierOf(type)
+      return type === undefined ? undefined : tier === undefined ? shortType(type) : godName(tier)
     }
     const tagColor = (id: string) => {
       const type = agentType(id)
@@ -845,15 +842,15 @@ export const registerPane = (on: On) => {
     const filters = (
       <Box key="hall-filters" flexDirection="row">
         {HALL_FILTERS.flatMap((f, i) => [
-          ...(i > 0 ? [<Text key={`sep:${f}`} mono dimColor>{' · '}</Text>] : []),
+          ...(i > 0 ? [<Text key={`sep:${f}`} mono>{'  '}</Text>] : []),
           desk ? (
             <Button key={`filter:${f}`} plain dimColor={f !== filter} onPress={() => setFilter(f)}>
-              {FILTER_LABEL[f]}
+              {f === filter ? `[${FILTER_LABEL[f]}]` : FILTER_LABEL[f]}
             </Button>
           ) : (
             <Button key={`filter:${f}`} plain onPress={() => setFilter(f)}>
               <Text color={f === filter ? T.gold : T.dim} bold={f === filter}>
-                {FILTER_LABEL[f]}
+                {f === filter ? `[${FILTER_LABEL[f]}]` : FILTER_LABEL[f]}
               </Text>
             </Button>
           ),
@@ -861,25 +858,30 @@ export const registerPane = (on: On) => {
       </Box>
     )
 
-    const newest = newestTurn(log)
+    const newest = lines[0]?.kind === 'head' ? lines[0].turn : -1
     const headNode = (hd: HallHead) => {
-      const dur = fmtElapsed(hd.ms)
+      const dur = fmtSpan(hd.ms)
       const toggle = () => update($, hallOpen, m => toggleTurn(m, hd.turn, newest))
+      const arrow = hd.open ? '▾' : '▸'
+      const mark = <Text mono color={hd.mark && STATUS_COLOR[hd.mark]}>{`${desk ? ' ' : ''}${hd.mark ? GLYPH[hd.mark] : ' '} `}</Text>
+      const room = W - dur.length - (desk ? 7 : 5)
+      const title = hd.prompt === undefined ? trunc('Background update', room) : `"${trunc(hd.prompt, room - 2)}"`
       return (
         <Box key={`head:${hd.turn}`} flexDirection="row" width={W}>
           <Box flexGrow={1} flexDirection="row">
             {desk ? (
               <Button key={`turn:${hd.turn}`} plain onPress={toggle}>
-                {hd.open ? '▾' : '▸'}
+                {arrow}
               </Button>
-            ) : null}
-            {desk ? (
-              <Text mono color={T.text}>{trunc(headLabel(hd).slice(1), W - dur.length - 3)}</Text>
             ) : (
               <Button key={`turn:${hd.turn}`} plain onPress={toggle}>
-                <Text color={T.text}>{trunc(headLabel(hd), W - dur.length - 1)}</Text>
+                <Text color={T.text}>{`${arrow} `}</Text>
+                {mark}
+                <Text color={T.text}>{title}</Text>
               </Button>
             )}
+            {desk ? mark : null}
+            {desk ? <Text mono color={T.text}>{title}</Text> : null}
           </Box>
           <Text mono dimColor>{dur}</Text>
         </Box>
@@ -887,28 +889,29 @@ export const registerPane = (on: On) => {
     }
     const rowNode = (r: HallRow, i: number) => {
       const x = r.entry
-      const [glyph, color] = KIND[x.kind]
-      const tag = r.sub && x.agentId !== undefined ? tagOf(x.agentId) : undefined
-      const lead = r.sub ? '  ' : ''
-      const status = x.status === undefined ? '' : `${GLYPH[x.status]} `
-      const tagText = tag === undefined ? '' : `${trunc(tag, 10)} `
+      const tag = x.agentId === undefined ? undefined : tagOf(x.agentId)
+      // Only a step that runs or failed is marked: the rest are done.
+      const isPlain = x.kind === 'reply' || x.status === undefined || x.status === 'done'
+      const lead = `${r.sub ? '    ' : '  '}${isPlain ? ' ' : GLYPH[x.status!]} `
+      const tagText = tag === undefined ? '' : `${trunc(tag, Math.min(10, Math.floor(W / 4)))}${r.sub ? ' ' : ' · '}`
       // A running agent's row ends in its Stop Button (a lone tool call has no stop of its own).
       const stopId = x.kind === 'agent' && x.status === 'running' ? x.agentId : undefined
-      const room = W - lead.length - 2 - status.length - tagText.length - (r.dur ? r.dur.length + 1 : 0) - (stopId === undefined ? 0 : 6)
+      const room = W - lead.length - tagText.length - (r.dur ? r.dur.length + 1 : 0) - (stopId === undefined ? 0 : 6)
+      // The count gives way where it would leave the step itself under 8 columns.
+      const words = (n: number) => (r.text !== '' && n - r.tail.length < 8 ? trunc(r.text, n) : trunc(r.text, n - r.tail.length) + r.tail)
       return (
         <Box key={`row:${i}:${x.id}`} flexDirection="row" width={W}>
-          <Text mono color={color}>{`${lead}${glyph} `}</Text>
-          {x.status === undefined ? null : <Text mono color={STATUS_COLOR[x.status]}>{status}</Text>}
+          <Text mono color={isPlain ? T.text : STATUS_COLOR[x.status!]}>{lead}</Text>
           {tagText === '' ? null : <Text mono color={tagColor(x.agentId!)}>{tagText}</Text>}
           <Box flexGrow={1} flexDirection="row">
             {/* An agent's row, or a subagent's tool, opens that agent's chamber, as a card's ↗ does (children, no `label`). */}
             {x.agentId === undefined ? (
-              <Text mono color={T.text}>{trunc(x.label, room)}</Text>
+              <Text mono color={x.kind === 'reply' ? T.orbCore : T.text}>{words(room)}</Text>
             ) : desk ? (
-              <Text mono color={T.text}>{trunc(x.label, room - 2)}</Text>
+              <Text mono color={T.text}>{words(room - 2)}</Text>
             ) : (
               <Button key={`hall-agent:${i}:${x.id}`} plain onPress={open(x.agentId)}>
-                <Text color={T.text}>{trunc(x.label, room)}</Text>
+                <Text color={T.text}>{words(room)}</Text>
               </Button>
             )}
             {desk && x.agentId !== undefined ? (
@@ -924,7 +927,18 @@ export const registerPane = (on: On) => {
         </Box>
       )
     }
-    const chips = trunc(`turns ${use.turns} · ${fmtElapsed(sessionMs(use, now))} · ctx ${Math.round(use.contextPct)}%`, W)
+    const stats = trunc(statsLine(use.turns, sessionMs(use, now), use.contextPct, W), W)
+    // A closed request's line of counts; a blank line sets an open request off from the next one.
+    const lineNodes = lines.flatMap((l, i) => {
+      if (l.kind === 'row') return [rowNode(l, i)]
+      const before = lines[i - 1]
+      const isAfterOpen = before !== undefined && (before.kind === 'row' || before.open)
+      return [
+        ...(isAfterOpen ? [<Text key={`gap:${l.turn}`} mono> </Text>] : []),
+        headNode(l),
+        ...(l.note === '' ? [] : [<Text key={`note:${l.turn}`} mono dimColor>{`     ${trunc(l.note, W - 5)}`}</Text>]),
+      ]
+    })
 
     return (
       <Box flexDirection="column" width={W}>
@@ -947,14 +961,14 @@ export const registerPane = (on: On) => {
           )}
           {nowRow}
           {folded.session ? null : filters}
-          <Text mono dimColor>{chips}</Text>
+          <Text mono dimColor>{stats}</Text>
           {folded.session
             ? null
             : log.length === 0
               ? <Text mono dimColor>Nothing yet: send a prompt.</Text>
               : lines.length === 0
                 ? <Text mono dimColor>Nothing under this filter.</Text>
-                : lines.map((l, i) => (l.kind === 'head' ? headNode(l) : rowNode(l, i)))}
+                : lineNodes}
         </Box>
       </Box>
     )

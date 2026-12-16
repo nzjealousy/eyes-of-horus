@@ -3,9 +3,9 @@
 //   deno run --config docs/previews.json --sloppy-imports --allow-read --allow-write=docs/img docs/make-previews.mjs
 // (the config maps the engine's 'claude-code' module to docs/claude-code-stub.mjs). Not part of the plugin or its tests.
 import { GOD_TIERS, godName, POSE_H, POSE_W, poseSvg, slaveKey, tierOf } from '../hooks/gods.ts'
-import { hallLines, headLabel, nowLine, FILTER_LABEL, HALL_FILTERS } from '../hooks/hall.ts'
+import { fmtSpan, hallLines, nowLine, statsLine, FILTER_LABEL, HALL_FILTERS } from '../hooks/hall.ts'
 import { agentFeed } from '../hooks/hall.ts'
-import { agentSvg, buildCards, CARD_H, GLYPH, HEAD_H, headerSvg, KIND, ROW_H, rowSvg, SLAVE_COLOR, STATUS_COLOR, tierColorOf, shortType, trunc, xml } from '../hooks/pane.tsx'
+import { agentSvg, buildCards, CARD_H, GLYPH, HALL_LABEL, HEAD_H, headerSvg, ROW_H, rowSvg, SLAVE_COLOR, STATUS_COLOR, tierColorOf, shortType, trunc, xml } from '../hooks/pane.tsx'
 import { hallSvg, roomSvg, TEMPLE_HEAD_H, templeHeadSvg } from '../hooks/temple.tsx'
 import { fmtElapsed } from '../hooks/clients/agent-clock.tsx'
 import { advance, frame, H as EYE_H, init, MARGIN, PAD_BOTTOM, PAD_TOP, W as EYE_W } from '../hooks/clients/eye-view.tsx'
@@ -152,7 +152,7 @@ const TRADES = [['general-purpose', 'hammer'], ['Explore', 'torch'], ['Plan', 's
   await write('gods-pane.svg', doc(W + 24, y + 12, body.join('')))
 }
 
-// (e) the Hall of Truth: a mock of the pane's text rows, laid out as pane.tsx does, in its colours
+// (e) the Activity log: a mock of the pane's text rows, laid out as pane.tsx does, in its colours
 {
   const COLS = 64
   const CW = 7.8
@@ -160,7 +160,7 @@ const TRADES = [['general-purpose', 'hammer'], ['Explore', 'torch'], ['Plan', 's
   const W = Math.round(COLS * CW) + 32
   const tagOf = id => {
     const a = AGENTS.find(x => x.id === id)
-    return a ? (tierOf(a.type) ?? shortType(a.type)) : undefined
+    return a && (tierOf(a.type) ? godName(tierOf(a.type)) : shortType(a.type))
   }
   const tagColor = id => {
     const t = tierOf(AGENTS.find(x => x.id === id)?.type ?? '')
@@ -168,29 +168,32 @@ const TRADES = [['general-purpose', 'hammer'], ['Explore', 'torch'], ['Plan', 's
   }
   const rows = []
   const line = (spans, right, button) => rows.push({ spans, right, button })
-  line([['▾ The Hall of Truth', T.gold, true]])
+  line([[`▾ ${HALL_LABEL}`, T.gold, true]])
   const now = nowLine(LOG, 'tool', NOW - s(9), tagOf)
   line([[`${now.text} · ${fmtElapsed(NOW - now.since)}`, T.aqua]], undefined, 'Stop turn')
-  line(HALL_FILTERS.flatMap((f, i) => [...(i ? [[' · ', T.dim]] : []), [FILTER_LABEL[f], f === 'all' ? T.gold : T.dim, f === 'all']]))
-  line([[`turns ${USAGE.turns} · ${fmtElapsed(NOW - USAGE.startedAt)} · ctx ${USAGE.contextPct}%`, T.dim]])
+  line(HALL_FILTERS.flatMap((f, i) => [...(i ? [['  ', T.dim]] : []), [f === 'all' ? `[${FILTER_LABEL[f]}]` : FILTER_LABEL[f], f === 'all' ? T.gold : T.dim, f === 'all']]))
+  line([[statsLine(USAGE.turns, NOW - USAGE.startedAt, USAGE.contextPct, COLS), T.dim]])
   for (const l of hallLines(LOG, 'all', [], NOW)) {
     if (l.kind === 'head') {
-      line([[headLabel(l), T.text]], fmtElapsed(l.ms))
+      const mark = l.mark ? [`${GLYPH[l.mark]} `, STATUS_COLOR[l.mark]] : ['  ', T.dim]
+      if (!l.open && rows.at(-1).isRow) line([])
+      line([[`${l.open ? '▾' : '▸'} `, T.text], mark, [l.prompt === undefined ? 'Background update' : `"${l.prompt}"`, T.text]], fmtSpan(l.ms))
+      if (l.note) line([[`     ${l.note}`, T.dim]])
       continue
     }
     const x = l.entry
-    const [glyph, color] = KIND[x.kind]
-    const tag = l.sub && x.agentId ? tagOf(x.agentId) : undefined
-    const lead = l.sub ? '  ' : ''
-    const status = x.status ? `${GLYPH[x.status]} ` : ''
-    const tagText = tag ? `${trunc(tag, 10)} ` : ''
+    const tag = x.agentId ? tagOf(x.agentId) : undefined
+    const isMarked = x.status === 'running' || x.status === 'failed'
+    const lead = `${l.sub ? '    ' : '  '}${isMarked ? GLYPH[x.status] : ' '} `
+    const tagText = tag ? `${trunc(tag, 10)}${l.sub ? ' ' : ' · '}` : ''
     const stop = x.kind === 'agent' && x.status === 'running'
-    const room = COLS - lead.length - 2 - status.length - tagText.length - (l.dur ? l.dur.length + 1 : 0) - (stop ? 6 : 0)
+    const room = COLS - lead.length - tagText.length - l.tail.length - (l.dur ? l.dur.length + 1 : 0) - (stop ? 6 : 0)
     line(
-      [[`${lead}${glyph} `, color], ...(status ? [[status, STATUS_COLOR[x.status]]] : []), ...(tagText ? [[tagText, tagColor(x.agentId)]] : []), [trunc(x.label, room), T.text]],
+      [[lead, isMarked ? STATUS_COLOR[x.status] : T.text], ...(tagText ? [[tagText, tagColor(x.agentId)]] : []), [trunc(l.text, room) + l.tail, x.kind === 'reply' ? T.orbCore : T.text]],
       l.dur || undefined,
       stop ? 'Stop' : undefined,
     )
+    rows.at(-1).isRow = true
   }
   const H = rows.length * LH + 28
   const right = 16 + COLS * CW

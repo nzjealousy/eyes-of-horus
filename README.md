@@ -29,18 +29,20 @@ A side pane with a card for each agent. The plugin's own five agents are drawn a
 
 ![Every god and worker trade in its work pose: Ra, Anubis, Horus, Thoth, Bastet, and workers with a hammer, torch, scroll, basket and brush](docs/img/sprites.svg)
 
-### The Hall of Truth
+### Activity
 
-![The Hall of Truth: a Now line with Stop turn, filter chips, turn headers with timers, and rows with status marks](docs/img/hall-of-truth.svg)
+What Claude did for each thing you asked, at the bottom of the Gods pane, newest first:
 
-The session log, at the bottom of the Gods pane, grouped by turn:
-
-- a Now line says what runs at the moment, with its clock;
-- filter chips show All, Main, Agents or Tools;
-- each turn header shows its tool and agent counts and how long it took;
-- every entry (the newest 400) is listed; the pane scrolls;
-- Stop turn on the Now line and Stop on each running agent's row each need two clicks: the first turns the button into "Sure?", the second stops, and it resets after 3 seconds;
+- the top line says what Claude is doing at the moment, with a clock, or that it is waiting for you;
+- each request is headed by your own words, how long it took, and a mark: ● still working, ✓ answered, ✗ stopped or failed before an answer. Work Claude did without a message from you is headed Background update;
+- press a request to open or close it. The newest starts open. Inside are the steps in plain words, oldest first, then the first line of the answer after a ↳. Only a step that is running (●) or failed (✗) has a mark;
+- a closed request with agents, more than five steps or a failed step has a line under it that counts them;
+- the same step several times in a row is one line, such as "Read 4 files";
+- All shows your requests with each agent on one line and its step count. Main leaves the agents out, Agents lists every agent's steps, and Tools lists every tool call, Claude's own bookkeeping included;
+- Stop turn on the top line and Stop on each running agent's row each need two clicks: the first turns the button into "Sure?", the second stops, and it resets after 3 seconds;
 - clicking an agent's row opens its chamber in the Temple.
+
+It holds the newest 400 entries; the pane scrolls.
 
 When an agent finishes or fails, a short toast says so.
 
@@ -156,7 +158,7 @@ Installed through `horus-kit`? The same two commands update the mod, and `claude
 - No network calls and no shell commands.
 - It reads no files.
 - It runs one command, Claude Code's own `/compact`, and only when you press Compact.
-- Log labels are cleaned of control characters, and credentials (`token=`, `Bearer ...`, `user:pass@`) are masked. The log shows a tool's name and description only for shell tools.
+- Log labels are cleaned of control characters, and credentials (`token=`, `Bearer ...`, `user:pass@`) are masked. For a shell command the log keeps its description, never the command.
 - The log for a session is saved in the app's plugin store: the newest 100 entries, for the last 5 sessions, so `claude --resume` brings it back.
 - Each of the plugin's own five agents (`eyes-of-horus:ra`, `:anubis`, `:horus`, `:thoth` and `:bastet`) gets a short line added to its prompt asking for terse answers and step reports. Other agents' prompts are left alone.
 

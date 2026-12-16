@@ -3,6 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import type { HorusAgent, HorusProgress } from '../types'
 import { fmtElapsed } from '../hooks/clients/agent-clock'
+import { setMotion } from '../hooks/motion'
 import type { BackdropApi, Card } from '../hooks/pane'
 import {
   agentSvg,
@@ -17,6 +18,7 @@ import {
   fmtTokens,
   groupCards,
   headerLayout,
+  headerSvg,
   OPEN_W,
   plannedLayout,
   plannedSvg,
@@ -144,6 +146,27 @@ test('the running clock ticks inside the Svg: digit columns delayed by the elaps
   expect(clockSvg(100, 20, 12, { ...run(0), status: 'failed' }).svg).toContain('>—<')
   // No dot grid behind the drawings.
   expect(rowSvg(240, 'Running · 1', 40)).not.toContain('<pattern')
+})
+
+test('header: the Time value starts at its tile edge in both formats, ticking or still', async () => {
+  const use = { contextPct: 0, contextUsed: 0, contextMax: 0, tokensTotal: 0, costUsd: 0, agentTimeMs: 65_000, turns: 1 }
+  const edge = 2 * (100 + 6) + 9 // the third tile of a 312 px header, plus the tiles' 9 px inset
+  const svg = headerSvg(312, '', use, 0)
+  expect(svg).toContain('height="90"')
+  expect(svg).toContain(`<text x="${edge}" y="49"`) // the Time label
+  const first = edge + (15 * 0.6) / 2 // a figure is centred in its 0.6 em cell
+  const [, short = '', long = ''] = svg.split(/<g style="animation:eoh-off [^"]*">/)
+  // Cells are written right to left, so a format's first figure is its last column (mm:ss) or last text (h:mm:ss).
+  expect([...short.matchAll(/<text x="([\d.]+)"/g)].at(-1)?.[1]).toBe(String(first))
+  expect([...long.matchAll(/<text x="([\d.]+)" y="68">1</g)].at(-1)?.[1]).toBe(String(first))
+  expect([...long.matchAll(/<text x="([\d.]+)"/g)].at(-1)?.[1]).toBe(String(first))
+  expect(svg).toContain(`<clipPath id="ck"><rect x="${edge - 2}" y="53" width="${15 * (5 * 0.6 + 2 * 0.36) + 4}"`) // room for h:mm:ss
+  setMotion(false)
+  try {
+    expect(headerSvg(312, '', use, 0)).toMatch(new RegExp(`<text x="${edge}" y="68"[^>]* text-anchor="start"[^>]*>01:05</text>`))
+  } finally {
+    setMotion(true)
+  }
 })
 
 test('card drawings: one well-formed Svg each, walking only while running, escaped titles', async () => {

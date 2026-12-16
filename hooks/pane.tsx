@@ -159,7 +159,7 @@ export async function setBackdrop($: BackdropApi): Promise<void> {
 
 const FONT = "'Segoe UI',-apple-system,BlinkMacSystemFont,sans-serif"
 export const PLAN_H = 46
-export const HEAD_H = 78
+export const HEAD_H = 90 // the tiles end at 75; the rest is head space for the gods below
 export const ROW_H = 24
 export const X0 = 54 // text starts right of the god (drawn 4..46)
 export const OPEN_W = 40 // top-right corner of a card kept clear for the ↗ Button laid over it
@@ -277,23 +277,24 @@ const clockGroups = (s: number): { from: number; to: number; cells: ClockCell[] 
     { from: 3600, to: Infinity, cells: [...String(Math.max(1, Math.floor(s / 3600))), ':', ...MMSS] as ClockCell[] },
   ].filter(g => g.to > s)
 
-/** The elapsed time `ms` right-aligned at `xr`, ticking while `running` and motion is on: its markup and the widest it gets (`w`). */
-export const clockSvg = (xr: number, y: number, size: number, c: Pick<Card, 'status' | 'ms'>, color: string = T.aqua) => {
+/** The elapsed time `ms` right-aligned at `edge` (or, with `left`, starting there), ticking while `running` and motion is on: its markup and the widest it gets (`w`). */
+export const clockSvg = (edge: number, y: number, size: number, c: Pick<Card, 'status' | 'ms'>, color: string = T.aqua, left = false) => {
   if (c.status !== 'running' || c.ms === undefined || !motionOn()) {
     // Motion off, a running clock shows its time at this draw, in its own colour.
     const label = elapsedLabel(c)
     const ink = c.status === 'running' && c.ms !== undefined ? ` fill="${color}"` : ' class="s"'
-    return { svg: text(xr, y, size, xml(label), `${ink} text-anchor="end" font-variant-numeric="tabular-nums"`), w: textWidth(label, size) }
+    return { svg: text(edge, y, size, xml(label), `${ink} text-anchor="${left ? 'start' : 'end'}" font-variant-numeric="tabular-nums"`), w: textWidth(label, size) }
   }
   const s = c.ms / 1000
   const lh = size * 2
+  // Segoe UI's own advances (tabular digits ≤ 0.58 em), rounded up: wider cells would leave gaps between figures.
+  const cellW = (cell: ClockCell) => size * (cell === ':' ? 0.36 : 0.6)
   let w = 0
   const groups = clockGroups(s).map(g => {
-    let x = xr
+    const right = left ? edge + g.cells.reduce((sum, cell) => sum + cellW(cell), 0) : edge
+    let x = right
     const cells = [...g.cells].reverse().map(cell => {
-      const glyphs = typeof cell === 'string' ? cell : cell[1]
-      // Segoe UI's own advances (tabular digits ≤ 0.58 em), rounded up: wider cells would leave gaps between figures.
-      const cw = size * (glyphs === ':' ? 0.36 : 0.6)
+      const cw = cellW(cell)
       x -= cw
       const cx = r1(x + cw / 2)
       if (typeof cell === 'string') return `<text x="${cx}" y="${y}">${xml(cell)}</text>`
@@ -301,7 +302,7 @@ export const clockSvg = (xr: number, y: number, size: number, c: Pick<Card, 'sta
       const col = [...steps].map((ch, k) => `<text x="${cx}" y="${r1(y + k * lh)}">${ch}</text>`).join('')
       return `<g style="animation:eoh-k${steps.length} ${period}s steps(${steps.length}) infinite;animation-delay:${-r1(s)}s">${col}</g>`
     })
-    w = Math.max(w, xr - x)
+    w = Math.max(w, right - x)
     const from = r1(g.from - s)
     const to = r1(g.to - s)
     const body = Number.isFinite(to) ? `<g style="animation:eoh-off 1s ${to}s forwards">${cells.join('')}</g>` : cells.join('')
@@ -310,7 +311,7 @@ export const clockSvg = (xr: number, y: number, size: number, c: Pick<Card, 'sta
   const css =
     `<style>@keyframes eoh-off{from,to{opacity:0}}@keyframes eoh-k10{to{transform:translateY(-${10 * lh}px)}}` +
     `@keyframes eoh-k6{to{transform:translateY(-${6 * lh}px)}}</style>`
-  const clip = `<clipPath id="ck"><rect x="${r1(xr - w - 2)}" y="${y - size}" width="${r1(w + 4)}" height="${r1(size * 1.4)}"/></clipPath>`
+  const clip = `<clipPath id="ck"><rect x="${r1((left ? edge : edge - w) - 2)}" y="${y - size}" width="${r1(w + 4)}" height="${r1(size * 1.4)}"/></clipPath>`
   const attrs = `font-family="${FONT}" font-size="${size}" font-variant-numeric="tabular-nums" text-anchor="middle"`
   return { svg: `${css}${clip}<g class="clk" clip-path="url(#ck)" fill="${color}" ${attrs}>${groups.join('')}</g>`, w }
 }
@@ -438,8 +439,7 @@ export const headerSvg = (W: number, title: string, use: HorusUsage, now: number
   }
   const valueAt = (i: number, v: string) =>
     text(Math.round(i * (L.tw + 6)) + 9, 68, 15, xml(v), ` fill="${T.goldBright}" font-weight="600" font-variant-numeric="tabular-nums"`)
-  const w = clockSvg(0, 68, 15, ticking).w
-  const time = clockSvg(Math.round(2 * (L.tw + 6)) + 9 + w, 68, 15, ticking, T.goldBright).svg
+  const time = clockSvg(Math.round(2 * (L.tw + 6)) + 9, 68, 15, ticking, T.goldBright, true).svg
   return svgDoc(
     W,
     HEAD_H,

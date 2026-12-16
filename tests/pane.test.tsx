@@ -1,4 +1,5 @@
-import type { On } from 'claude-code'
+import type { On, RenderSurface } from 'claude-code'
+import type { Engine } from 'claude-code/testing'
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { HorusAgent, HorusProgress } from '../types'
@@ -8,6 +9,7 @@ import type { BackdropApi, Card } from '../hooks/pane'
 import {
   agentSvg,
   barFill,
+  BEHIND,
   buildCards,
   roster,
   cardLayout,
@@ -846,3 +848,171 @@ test('an agent row and its tools in Activity open that agent in the Temple, as �
   expect(opened).toEqual(Array(4).fill('horus-temple'))
   expect(focused).toEqual(['a1', 'a1', 'a1', 'a1'])
 })
+
+// --- keys, and a person scrolled into the log. `log` below is a session's, in order; a test adds to it between redraws.
+const step = (turn: number, n: number, extra: object = {}) =>
+  ({ id: `t${turn}-${n}`, at: turn * 1000 + n, kind: 'tool', label: `Edit · f${turn}-${n}.ts`, turn, status: 'done', endedAt: turn * 1000 + n + 1, ...extra }) as const
+const ask = (turn: number) => ({ id: `p${turn}`, at: turn * 1000, kind: 'prompt', label: `ask ${turn}`, turn }) as const
+const answer = (turn: number) => ({ id: `r${turn}`, at: turn * 1000, kind: 'reply', label: `answer ${turn}`, turn, status: 'done', endedAt: turn * 1000 + 900 }) as const
+const request = (turn: number, steps: number) => [ask(turn), ...Array.from({ length: steps }, (_, i) => step(turn, i)), answer(turn)]
+
+type Surface = Extract<RenderSurface, 'terminal' | 'desktop'>
+// The pane of a live session, mounted once: `values` is what its state holds now, `at` scrolls (and draws what changed).
+async function livePane($: Engine, on: On, surface: Surface, values: { sessionLog: object[]; [key: string]: unknown }) {
+  seed(on, values)
+  const asked: string[] = []
+  on('ui.scroll', () => (asked.push('ui.scroll'), {}))
+  on('state.set', (_, e, next) => (asked.push(e.key), next(e)))
+  const props = (offset: number) => ({ ...PANE.props, bodyColumns: 60, scroll: { offset, bodyRows: 12 } })
+  const ui = await $.ui.mount({ ...PANE, props: props(0), surface })
+  // The terminal tree as the rows it lays out to: a column stacks its children, anything else is one row.
+  type Node = { type?: string; props?: Record<string, unknown>; children?: unknown[] }
+  const words = (n: unknown): string => (typeof n === 'string' ? n : ((n as Node).children ?? []).map(words).join(''))
+  const rowsOf = (n: Node): string[] => (n.type === 'Box' && n.props?.flexDirection === 'column' ? (n.children ?? []).flatMap(c => rowsOf(c as Node)) : [words(n)])
+  const keys = async (what: RegExp) => (await ui.findAll({})).flatMap(x => (x.key !== undefined && what.test(x.key) ? [x.key] : []))
+  return {
+    ui,
+    asked,
+    keys,
+    at: (offset: number) => ui.redraw(props(offset)),
+    rows: async () => rowsOf((await ui.drawn()) as Node),
+    has: async (text: string | RegExp) => (await ui.find({ type: 'Text', text })) !== undefined,
+  }
+}
+
+for (const surface of SURFACES) {
+  test(`Activity keys are unique, and the same after a step or a request is added (${surface})`, async ($, on) => {
+    const bare = (turn: number) => step(turn, 90, { agentId: 'gone' }) // an agent whose own row aged out: a bare one in each request
+    const values = {
+      agents: [A('a1', 'Build')],
+      sessionLog: [...request(1, 3), bare(1), ...request(2, 3), bare(2), step(2, 1), { ...step(2, 91), id: 'agent:a1', kind: 'agent', status: 'running', agentId: 'a1' }, ask(3), step(3, 0)] as object[],
+    }
+    const pane = await livePane($, on, surface, values)
+    for (const turn of [1, 2]) if (!(await pane.keys(/^row:/)).some(k => k.startsWith(`row:${turn}:`))) await pane.ui.press({ key: `turn:${turn}` })
+    for (const filter of ['all', 'agents', 'tools', 'main']) {
+      await pane.ui.press({ key: `filter:${filter}` })
+      const before = await pane.keys(/^(row|head|note|gap|hall-agent|turn):/)
+      expect(before.filter(k => k.startsWith('row:')).length).toBeGreaterThan(1)
+      expect(new Set(before).size).toBe(before.length)
+      values.sessionLog = [...values.sessionLog, step(3, values.sessionLog.length, { agentId: 'a1' }), step(3, values.sessionLog.length + 1)]
+      await pane.at(0)
+      const after = await pane.keys(/^(row|head|note|gap|hall-agent|turn):/)
+      expect(new Set(after).size).toBe(after.length)
+      expect(before.filter(k => !after.includes(k))).toEqual([])
+    }
+    const open = (await pane.keys(/^row:[12]:/)).length
+    values.sessionLog = [...values.sessionLog, ask(4), step(4, 0)]
+    const before = await pane.keys(/^row:[12]:/)
+    await pane.at(0)
+    expect(await pane.keys(/^row:[12]:/)).toEqual(before)
+    expect(open).toBeGreaterThan(1)
+    await pane.ui.unmount()
+  })
+}
+
+const READING = () => ({ agents: [A('a1', 'Build', 'done', 5000)], turnSeq: 3, sessionLog: [...request(1, 4), ...request(2, 4), ask(3), ...[0, 1, 2, 3].map(n => step(3, n))] as object[] })
+
+test('scrolled into the log, what the person reads stays on its row whatever arrives above; back at the top it is all there', async ($, on) => {
+  const values: ReturnType<typeof READING> & Record<string, unknown> = READING()
+  const pane = await livePane($, on, 'terminal', values)
+  await pane.ui.press({ key: 'turn:2' })
+  const still = await pane.rows()
+  const list = still.findIndex(r => r.includes('ask 3'))
+  const older = still.findIndex((r, i) => i > list && r.includes('ask 2')) - 1 // its blank row
+  const agents = values.agents
+  const arrivals = [
+    (log: object[]) => ({ sessionLog: [...log, step(3, 4), step(3, 5)] }), // steps of the open request
+    (log: object[]) => ({ sessionLog: [...log, answer(3), ask(4), step(4, 0)], turnSeq: 4 }), // it ends, the next one starts
+    (log: object[]) => ({ sessionLog: [...log, { ...step(4, 1), id: 'agent:a2', kind: 'agent', status: 'running', agentId: 'a2' }], agents: [...agents, A('a2', 'Look', 'running', undefined, 'Explore')] }), // and a card
+  ]
+  pane.asked.length = 0
+  for (let at = list + 1; at < still.length - 1; at++) {
+    await pane.at(0)
+    await pane.at(at)
+    for (const arrive of arrivals) {
+      Object.assign(values, arrive(values.sessionLog))
+      await pane.at(at)
+      const now = await pane.rows()
+      // The hint takes the blank rows, so it moves nothing. Past the newest request no row at all moves.
+      const held = still.slice(at, at < older ? at + 1 : undefined).map(r => (r === ' ' ? BEHIND : r))
+      expect(now.slice(at, at < older ? at + 1 : undefined)).toEqual(held)
+    }
+    // In the newest request its own steps still come in, below; the request after it waits.
+    expect((await pane.rows()).some(r => r.includes('f3-5.ts'))).toBe(at < older)
+    expect((await pane.rows()).some(r => r.includes('ask 4'))).toBe(false)
+    Object.assign(values, READING())
+  }
+  // Reading asked for nothing: no scroll of ours, no state written, so no draw can lead to another.
+  expect(pane.asked).toEqual([])
+
+  // On the way up the stats row says what waits; with Activity's title back in view it comes in, and at the top all is live.
+  await pane.at(0)
+  await pane.at(older + 2)
+  Object.assign(values, arrivals[0]!(values.sessionLog))
+  Object.assign(values, arrivals[1]!(values.sessionLog))
+  await pane.at(list - 3)
+  expect((await pane.rows())[list - 1]).toBe(BEHIND)
+  for (const at of [list - 4, 0]) {
+    await pane.at(at)
+    expect(await pane.has('"ask 4"')).toBe(true)
+    expect(await pane.has(BEHIND)).toBe(false)
+  }
+  values.sessionLog = [...values.sessionLog, step(4, 7)]
+  await pane.at(0)
+  expect(await pane.has('Edited f4-7.ts')).toBe(true)
+  await pane.ui.unmount()
+})
+
+test('the desktop log holds too while the window is inside it; the Now line stays live', async ($, on) => {
+  const values = { ...READING(), phase: 'tool', phaseSince: 1 }
+  const pane = await livePane($, on, 'desktop', values)
+  await pane.at(60) // past the newest request, whatever a row measures there
+  const before = await pane.keys(/^(row|head|gap|note):/)
+  values.sessionLog = [...values.sessionLog, ask(4), step(4, 0, { status: 'running', endedAt: undefined })]
+  await pane.at(60)
+  expect(await pane.keys(/^(row|head|gap|note):/)).toEqual(before)
+  expect(await pane.has(BEHIND)).toBe(true)
+  expect(String((await pane.ui.findAll({ type: 'Svg' })).at(-1)?.props.alt)).toContain('● Working · Edited f4-0.ts')
+  await pane.at(0)
+  expect((await pane.keys(/^head:/))[0]).toBe('head:4')
+  expect(await pane.has(BEHIND)).toBe(false)
+  await pane.ui.unmount()
+})
+
+for (const surface of SURFACES) {
+  test(`a held log answers at once to a fold, a filter and /clear, and its Stop is the row's own agent (${surface})`, async ($, on) => {
+    const agent = (id: string, turn: number, extra: object = {}) => ({ id: `agent:${id}`, at: turn * 1000, kind: 'agent', label: `job ${id}`, turn, status: 'running', agentId: id, ...extra })
+    const values = { agents: [A('a1', 'one'), A('a2', 'two')] as HorusAgent[], sessionLog: [...request(1, 2), ask(2), agent('a1', 2), agent('a2', 2), ask(3), step(3, 0)] as object[] }
+    const calls: unknown[] = []
+    on('ui.toast', () => ({ value: undefined }))
+    on('tool.call', (_, e) => {
+      calls.push((e as unknown as { task_id?: string }).task_id)
+      return { result: { message: 'stopped' } }
+    })
+    const pane = await livePane($, on, surface, values)
+    await pane.at(60)
+    // A request with its own agent arrives above, and one of the agents being read ends.
+    values.agents = [A('a1', 'one', 'done', 9000), A('a2', 'two'), A('a3', 'three')]
+    values.sessionLog = [...values.sessionLog.map(e => ((e as { id: string }).id === 'agent:a1' ? { ...e, status: 'done', endedAt: 7000 } : e)), ask(4), agent('a3', 4)]
+    await pane.at(60)
+    expect(await pane.keys(/^stop:agent:/)).toEqual(['stop:agent:a2']) // a1 has ended; a3 is not drawn yet
+    expect(await pane.has(/^5s$/)).toBe(true) // and a1's row says how long it took
+    await pane.ui.press({ key: 'stop:agent:a2' })
+    await pane.ui.press({ key: 'stop:agent:a2' })
+    expect(calls).toEqual(['a2'])
+
+    await pane.ui.press({ key: 'turn:1' })
+    expect(await pane.has('Edited f1-0.ts')).toBe(true)
+    expect(await pane.has(BEHIND)).toBe(true) // still held
+    await pane.ui.press({ key: 'filter:agents' })
+    expect((await pane.keys(/^head:/))[0]).toBe('head:4') // a new filter is a new list
+    await pane.ui.press({ key: 'filter:all' })
+    await pane.at(60)
+    values.sessionLog = []
+    values.agents = []
+    await pane.at(60)
+    expect(await pane.has(/Nothing yet/)).toBe(true)
+    expect(await pane.keys(/^(row|stop:agent|agent):/)).toEqual([])
+    await pane.ui.unmount()
+  })
+}

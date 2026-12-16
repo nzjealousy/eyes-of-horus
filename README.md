@@ -10,7 +10,7 @@ The pictures in this README are drawn by the mod's own drawing code from made-up
 
 ### The eye
 
-A realistic ASCII eye sits centred under the latest reply: a photo-like crop of skin drawn in shaded text, with a heavy kohl line and wing, lashes, a feathered brow, and the teardrop and spiral of the Eye of Horus. It glances around, blinks, follows the pointer while the pointer is over it, and narrows while a tool runs. With voice-over on (`/voiceover on`), an orb with subtitles reads replies aloud.
+A realistic ASCII eye sits centred under the latest reply: a photo-like crop of skin drawn in shaded text, with a heavy kohl line and wing, lashes, a feathered brow, and the teardrop and spiral of the Eye of Horus. It glances around, blinks, follows the pointer while the pointer is over it, and narrows while a tool runs. In the desktop app it leaves the old reply when a new turn starts and moves down under each new text Claude writes. With voice-over on (`/voiceover on`), an orb with subtitles reads replies aloud.
 
 ### The dashboard band
 
@@ -42,7 +42,7 @@ What Claude did for each thing you asked, at the bottom of the Gods pane, newest
 - Stop turn on the top line and Stop on each running agent's row each need two clicks: the first turns the button into "Sure?", the second stops, and it resets after 3 seconds;
 - clicking an agent's row opens its chamber in the Temple.
 
-It holds the newest 400 entries; the pane scrolls.
+It holds the newest 400 entries; the pane scrolls. Scroll into the list and what you read stays put: newer requests wait, the list says "New activity above", and they come in when you scroll back up to the Activity title.
 
 When an agent finishes or fails, a short toast says so.
 

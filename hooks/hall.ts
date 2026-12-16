@@ -190,9 +190,16 @@ function rowsOf(all: readonly HorusLogEntry[], filter: HorusHallFilter): HallRow
 /**
  * Every display line, the newest request first. A request with no entry passing the filter is left out; its header's
  * mark, note and time cover all of it whatever the filter, the time running to `now` while anything in it runs.
- * `live` is the turn the main loop is in, if any.
+ * `live` is the turn the main loop is in, if any. Requests after turn `upTo` are left out, as if not made yet.
  */
-export function hallLines(log: readonly HorusLogEntry[], filter: HorusHallFilter, marks: readonly number[], now: number, live?: number): HallLine[] {
+export function hallLines(
+  log: readonly HorusLogEntry[],
+  filter: HorusHallFilter,
+  marks: readonly number[],
+  now: number,
+  live?: number,
+  upTo = Infinity,
+): HallLine[] {
   const groups = new Map<number, HorusLogEntry[]>()
   // An agent's steps belong to the request that started it, also those it took after a later turn had begun.
   const home = new Map<string, number>()
@@ -203,7 +210,7 @@ export function hallLines(log: readonly HorusLogEntry[], filter: HorusHallFilter
     if (g) g.push(e)
     else groups.set(turn, [e])
   }
-  const drawn = [...groups].filter(([, all]) => all.some(e => matches(e, filter))).sort(([a], [b]) => b - a)
+  const drawn = [...groups].filter(([turn, all]) => turn <= upTo && all.some(e => matches(e, filter))).sort(([a], [b]) => b - a)
   return drawn.flatMap(([turn, all]): HallLine[] => {
     const isRunning = turn === live || all.some(e => e.status === 'running')
     const reply = all.findLast(e => e.kind === 'reply')

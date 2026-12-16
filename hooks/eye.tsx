@@ -34,7 +34,7 @@ export function show(p: HorusPhase, tailAt: number, now: number, speaking: boole
   return 'eye'
 }
 
-/** Whether an assistant block is the end of the latest main reply: the block the desktop draws the eye under. */
+/** Whether an assistant block is the end of `reply`, the latest main text: the block the desktop draws the eye under. */
 export const endsReply = (reply: string, block: string) => block.trim() !== '' && reply.trimEnd().endsWith(block.trimEnd())
 
 /** A markdown reply as plain sentences to speak: code, tables, URLs and markup gone, about `cap` characters. */
@@ -72,7 +72,7 @@ export function speakable(md: string, cap = CAP): string[] {
 }
 
 // Where the eye is drawn. The terminal draws `$.ui.place` rows. The desktop app (4.23118, its bundled CLI 2.1.317)
-// asks the engine for every transcript component but `Placed`, so there the eye is drawn under the latest reply.
+// asks the engine for every transcript component but `Placed`, so there the eye is drawn under the main loop's newest text.
 type Seen = { id: string; what: string; at: number }
 export type Snapshot = {
   now: number
@@ -82,6 +82,8 @@ export type Snapshot = {
   voice: Pick<HorusVoice, 'enabled' | 'speaking'>
   surfaces: readonly string[]
   replyChars: number
+  /** Characters of the running turn's newest text, 0 before its first; absent between turns. */
+  turnChars?: number
   /** The `/horus-fit` percent (0 when unset). */
   fitPct?: number
   place?: { id: string; at: number; result: string }
@@ -93,6 +95,8 @@ export type Snapshot = {
 // reply back from the transcript, the rest refills as rows are placed and drawn.
 const diag: { place?: Snapshot['place']; seen: Record<string, Seen>; fault?: Snapshot['fault'] } = { seen: {} }
 let lastReply = ''
+// The running main turn's newest text block: '' before its first (the eye has left the old reply), undefined between turns.
+let turnText: string | undefined
 
 /**
  * What the plugin asked the desktop for and computed from it: the region, the frame, the rows around it and the
@@ -116,7 +120,11 @@ export function diagnose(s: Snapshot): string {
     `Now showing: ${what}${hiding}. Voice-over ${s.voice.enabled ? 'on' : 'off'}${s.voice.speaking ? ', speaking' : ''}.`,
     `Surfaces: ${s.surfaces.join(', ') || 'none attached'}.`,
     `Terminal: the current row is ${rowId(s.phase, s.turnSeq)}; last $.ui.place: ${s.place ? `${s.place.id} ${s.place.result}, ${ago(s.place.at)}` : 'none since load'}.`,
-    `Desktop: drawn under the latest reply (the app draws no placed rows); reply known: ${s.replyChars > 0 ? `${s.replyChars} chars` : 'not yet'}.`,
+    s.turnChars === undefined
+      ? `Desktop: drawn under the latest reply (the app draws no placed rows); reply known: ${s.replyChars > 0 ? `${s.replyChars} chars` : 'not yet'}.`
+      : s.turnChars === 0
+        ? 'Desktop: not drawn until this turn writes its first text (the app draws no placed rows).'
+        : `Desktop: drawn under this turn's newest text (the app draws no placed rows): ${s.turnChars} chars.`,
     sizeLine(s.fitPct),
     draws.length > 0 ? `Asked to draw:\n${draws.join('\n')}` : 'Asked to draw: nothing since load.',
     ...(s.fault ? [`Last Client fault: ${s.fault.line}, ${ago(s.fault.at)}`] : []),
@@ -249,6 +257,7 @@ export const registerEye = (on: On) => {
       voice: v,
       surfaces: await $.session.surfaces().catch(() => []),
       replyChars: lastReply.length,
+      turnChars: turnText?.length,
       fitPct: await read($, fitSlack),
       place: diag.place,
       seen: diag.seen,
@@ -260,16 +269,31 @@ export const registerEye = (on: On) => {
   // Core (outermost) has already counted the turn when this runs.
   on('turn.start', ANY_TURN, async ($, e, next) => {
     if (e.agentId === undefined) {
+      turnText = ''
+      $.ui.invalidate('ui.render')
       if ((await read($, voice)).speaking) await update($, voice, v => ({ ...v, speaking: false, subtitle: '' }))
       await place($, rowId('thinking', await read($, turnSeq)))
     }
     return next(e)
   })
 
+  // Desktop route: the eye moves under each text the main loop writes. Core (outermost) has set the phase by now; a row
+  // outside a turn moves nothing.
+  on('session.append', { door: 'response' }, async ($, e, next) => {
+    const text = e.agentId === undefined ? e.message.content.findLast(b => b.type === 'text' && String(b.text ?? '').trim() !== '')?.text : undefined
+    if (text !== undefined && (await read($, phase)) !== 'idle') {
+      turnText = String(text)
+      $.ui.invalidate('ui.render')
+    }
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   on('turn.complete', ANY_TURN, async ($, e, next) => {
     if (e.agentId === undefined) {
       const seq = await read($, turnSeq)
-      if (e.answer.trim() !== '') lastReply = e.answer
+      // Without an answer (an aborted turn) its last text stands, or the reply before it when it wrote none.
+      lastReply = e.answer.trim() !== '' ? e.answer : turnText || lastReply
+      turnText = undefined
       await place($, rowId('idle', seq))
       // Render hooks re-run on state changes only: now for the reply that just landed, then when the hide window ends.
       $.ui.invalidate('ui.render')
@@ -310,9 +334,9 @@ export const registerEye = (on: On) => {
     )
   }).catch(($, e, next) => next(e))
 
-  // Desktop route: under the block that ends the latest main reply, the transcript's last row between turns.
+  // Desktop route: under the block that ends the latest main reply, or during a turn under the turn's newest text.
   on('ui.render', { component: 'AssistantMessage', surface: 'desktop' }, async ($, e, next) => {
-    if (!endsReply(lastReply, e.props.text)) return next(e)
+    if (!endsReply(turnText ?? lastReply, e.props.text)) return next(e)
     const p = await read($, phase)
     const v = await read($, voice)
     const what = show(p, await read($, tail), await $.clock.now(), v.speaking)

@@ -1,4 +1,5 @@
 import type { On } from 'claude-code'
+import type { Engine } from 'claude-code/testing'
 import { expect, mock, test } from 'claude-code/testing'
 
 import {
@@ -610,6 +611,105 @@ test('on the desktop the idle eye sits under the reply once the hide window ends
   expect(diag).toContain('last $.ui.place: eye-0-end placed (r), 3.0s ago')
   expect(diag).toContain('reply known: 23 chars')
   expect(diag).toContain('desktop reply: m1 -> eye')
+})
+
+// A main turn on the desktop, its blocks staying mounted as the chat keeps them: `at` names the ones the eye is under.
+async function chat($: Engine, on: On) {
+  const { clock } = session(on)
+  engine(on)
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  let release = () => {}
+  on('tool.call', () => new Promise(done => (release = () => done({ result: {} }))))
+  const blocks = new Map<string, { find: (q: { key: string }) => Promise<unknown> }>()
+  return {
+    clock,
+    show: async (text: string) =>
+      void blocks.set(text, await $.ui.mount({ plugin: 'eyes-of-horus', surface: 'desktop', component: 'AssistantMessage', requestId: text, props: { text, isFirstOfReply: false } })),
+    write: (text: string, agentId?: string) =>
+      $.session.append({
+        message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text }] },
+        door: 'response',
+        origin: { kind: 'model', model: 'm' },
+        uuid: text,
+        ...(agentId === undefined ? {} : { agentId }),
+      }),
+    at: async () => {
+      const out: string[] = []
+      for (const [text, ui] of blocks) if (await ui.find({ key: 'eye' })) out.push(text)
+      return out
+    },
+    // Runs `during` while a main tool is in flight.
+    tool: async (during: () => Promise<void>) => {
+      const ran = ($.tool.call as (i: object) => Promise<unknown>)({ tool: 'Read', file_path: 'a.ts' })
+      await clock.advance(0)
+      await during()
+      release()
+      await ran
+    },
+    diag: async () => (await $.command.run({ ...RUN, command: 'horus-eye', args: '' })).text,
+  }
+}
+
+test('desktop: in a turn the eye leaves the old reply, sits under each new text in turn, and ends under the final one', async ($, on) => {
+  const c = await chat($, on)
+  await $.turn.complete({ ...TURN, answer: 'Old reply.' })
+  await c.clock.advance(HIDE_MS + 50)
+  await c.show('Old reply.')
+  expect(await c.at()).toEqual(['Old reply.'])
+
+  await $.turn.start({ text: 'go', turnId: 't2' })
+  expect(await c.at()).toEqual([]) // thinking, nothing written yet
+  expect(await c.diag()).toContain('Desktop: not drawn until this turn writes its first text')
+  await c.tool(async () => expect(await c.at()).toEqual([]))
+
+  await c.show('First I look.') // on screen before its row is kept
+  await c.write('First I look.')
+  expect(await c.at()).toEqual([]) // outputting
+  await c.tool(async () => expect(await c.at()).toEqual(['First I look.']))
+  expect(await c.at()).toEqual(['First I look.']) // thinking again
+  expect(await c.diag()).toContain("Desktop: drawn under this turn's newest text (the app draws no placed rows): 13 chars.")
+
+  // A subagent's text moves nothing.
+  await c.show('From the agent.')
+  await c.write('From the agent.', 'a1')
+  expect(await c.at()).toEqual(['First I look.'])
+
+  await c.write('Then I fix.')
+  await c.show('Then I fix.')
+  await c.tool(async () => expect(await c.at()).toEqual(['Then I fix.']))
+
+  await c.write('All done.')
+  await c.show('All done.')
+  // The answer may join several blocks.
+  await $.turn.complete({ ...TURN, answer: 'Then I fix.\n\nAll done.' })
+  expect(await c.at()).toEqual([]) // the hide window after a reply
+  await c.clock.advance(HIDE_MS + 50)
+  expect(await c.at()).toEqual(['All done.'])
+  expect(await c.diag()).toContain('Desktop: drawn under the latest reply (the app draws no placed rows); reply known: 22 chars.')
+})
+
+test('desktop: a turn that ends without an answer leaves the eye under its last text, or under the reply before it', async ($, on) => {
+  const c = await chat($, on)
+  await $.turn.complete({ ...TURN, answer: 'Old reply.' })
+  await c.show('Old reply.')
+  const abort = async () => {
+    await $.turn.complete({ ...TURN, answer: '', isAborted: true, reason: 'aborted' })
+    await c.clock.advance(HIDE_MS + 50)
+  }
+  await $.turn.start({ text: 'go', turnId: 't2' })
+  expect(await c.at()).toEqual([])
+  await abort()
+  expect(await c.at()).toEqual(['Old reply.'])
+  // A row that lands between turns moves nothing.
+  await c.show('stray')
+  await c.write('stray')
+  expect(await c.at()).toEqual(['Old reply.'])
+
+  await $.turn.start({ text: 'go', turnId: 't3' })
+  await c.write('Halfway.')
+  await c.show('Halfway.')
+  await abort()
+  expect(await c.at()).toEqual(['Halfway.'])
 })
 
 test('shiftRows moves every row right by n cells and keeps its width; the pointer is read against the shifted drawing', () => {

@@ -9,8 +9,8 @@ import type { BackdropApi, Card } from '../hooks/pane'
 import {
   agentSvg,
   barFill,
-  BEHIND,
   buildCards,
+  registerPane,
   roster,
   cardLayout,
   clockSvg,
@@ -849,7 +849,7 @@ test('an agent row and its tools in Activity open that agent in the Temple, as �
   expect(focused).toEqual(['a1', 'a1', 'a1', 'a1'])
 })
 
-// --- keys, and a person scrolled into the log. `log` below is a session's, in order; a test adds to it between redraws.
+// --- keys, and scrolling: a test changes the session's state between redraws.
 const step = (turn: number, n: number, extra: object = {}) =>
   ({ id: `t${turn}-${n}`, at: turn * 1000 + n, kind: 'tool', label: `Edit · f${turn}-${n}.ts`, turn, status: 'done', endedAt: turn * 1000 + n + 1, ...extra }) as const
 const ask = (turn: number) => ({ id: `p${turn}`, at: turn * 1000, kind: 'prompt', label: `ask ${turn}`, turn }) as const
@@ -857,26 +857,15 @@ const answer = (turn: number) => ({ id: `r${turn}`, at: turn * 1000, kind: 'repl
 const request = (turn: number, steps: number) => [ask(turn), ...Array.from({ length: steps }, (_, i) => step(turn, i)), answer(turn)]
 
 type Surface = Extract<RenderSurface, 'terminal' | 'desktop'>
-// The pane of a live session, mounted once: `values` is what its state holds now, `at` scrolls (and draws what changed).
-async function livePane($: Engine, on: On, surface: Surface, values: { sessionLog: object[]; [key: string]: unknown }) {
-  seed(on, values)
-  const asked: string[] = []
-  on('ui.scroll', () => (asked.push('ui.scroll'), {}))
-  on('state.set', (_, e, next) => (asked.push(e.key), next(e)))
-  const props = (offset: number) => ({ ...PANE.props, bodyColumns: 60, scroll: { offset, bodyRows: 12 } })
-  const ui = await $.ui.mount({ ...PANE, props: props(0), surface })
-  // The terminal tree as the rows it lays out to: a column stacks its children, anything else is one row.
-  type Node = { type?: string; props?: Record<string, unknown>; children?: unknown[] }
-  const words = (n: unknown): string => (typeof n === 'string' ? n : ((n as Node).children ?? []).map(words).join(''))
-  const rowsOf = (n: Node): string[] => (n.type === 'Box' && n.props?.flexDirection === 'column' ? (n.children ?? []).flatMap(c => rowsOf(c as Node)) : [words(n)])
-  const keys = async (what: RegExp) => (await ui.findAll({})).flatMap(x => (x.key !== undefined && what.test(x.key) ? [x.key] : []))
+// The pane of a live session, mounted once; `at` scrolls it (and draws what changed).
+async function livePane($: Engine, surface: Surface) {
+  const props = (offset: number, bodyColumns: number) => ({ ...PANE.props, bodyColumns, scroll: { offset, bodyRows: 12 } })
+  const ui = await $.ui.mount({ ...PANE, props: props(0, 60), surface })
   return {
     ui,
-    asked,
-    keys,
-    at: (offset: number) => ui.redraw(props(offset)),
-    rows: async () => rowsOf((await ui.drawn()) as Node),
-    has: async (text: string | RegExp) => (await ui.find({ type: 'Text', text })) !== undefined,
+    keys: async (what: RegExp) => (await ui.findAll({})).flatMap(x => (x.key !== undefined && what.test(x.key) ? [x.key] : [])),
+    at: (offset: number, bodyColumns = 60) => ui.redraw(props(offset, bodyColumns)),
+    tree: async () => JSON.stringify(await ui.drawn()),
   }
 }
 
@@ -887,7 +876,8 @@ for (const surface of SURFACES) {
       agents: [A('a1', 'Build')],
       sessionLog: [...request(1, 3), bare(1), ...request(2, 3), bare(2), step(2, 1), { ...step(2, 91), id: 'agent:a1', kind: 'agent', status: 'running', agentId: 'a1' }, ask(3), step(3, 0)] as object[],
     }
-    const pane = await livePane($, on, surface, values)
+    seed(on, values)
+    const pane = await livePane($, surface)
     for (const turn of [1, 2]) if (!(await pane.keys(/^row:/)).some(k => k.startsWith(`row:${turn}:`))) await pane.ui.press({ key: `turn:${turn}` })
     for (const filter of ['all', 'agents', 'tools', 'main']) {
       await pane.ui.press({ key: `filter:${filter}` })
@@ -910,109 +900,126 @@ for (const surface of SURFACES) {
   })
 }
 
-const READING = () => ({ agents: [A('a1', 'Build', 'done', 5000)], turnSeq: 3, sessionLog: [...request(1, 4), ...request(2, 4), ask(3), ...[0, 1, 2, 3].map(n => step(3, n))] as object[] })
-
-test('scrolled into the log, what the person reads stays on its row whatever arrives above; back at the top it is all there', async ($, on) => {
-  const values: ReturnType<typeof READING> & Record<string, unknown> = READING()
-  const pane = await livePane($, on, 'terminal', values)
-  await pane.ui.press({ key: 'turn:2' })
-  const still = await pane.rows()
-  const list = still.findIndex(r => r.includes('ask 3'))
-  const older = still.findIndex((r, i) => i > list && r.includes('ask 2')) - 1 // its blank row
-  const agents = values.agents
-  const arrivals = [
-    (log: object[]) => ({ sessionLog: [...log, step(3, 4), step(3, 5)] }), // steps of the open request
-    (log: object[]) => ({ sessionLog: [...log, answer(3), ask(4), step(4, 0)], turnSeq: 4 }), // it ends, the next one starts
-    (log: object[]) => ({ sessionLog: [...log, { ...step(4, 1), id: 'agent:a2', kind: 'agent', status: 'running', agentId: 'a2' }], agents: [...agents, A('a2', 'Look', 'running', undefined, 'Explore')] }), // and a card
-  ]
-  pane.asked.length = 0
-  for (let at = list + 1; at < still.length - 1; at++) {
-    await pane.at(0)
-    await pane.at(at)
-    for (const arrive of arrivals) {
-      Object.assign(values, arrive(values.sessionLog))
-      await pane.at(at)
-      const now = await pane.rows()
-      // The hint takes the blank rows, so it moves nothing. Past the newest request no row at all moves.
-      const held = still.slice(at, at < older ? at + 1 : undefined).map(r => (r === ' ' ? BEHIND : r))
-      expect(now.slice(at, at < older ? at + 1 : undefined)).toEqual(held)
-    }
-    // In the newest request its own steps still come in, below; the request after it waits.
-    expect((await pane.rows()).some(r => r.includes('f3-5.ts'))).toBe(at < older)
-    expect((await pane.rows()).some(r => r.includes('ask 4'))).toBe(false)
-    Object.assign(values, READING())
-  }
-  // Reading asked for nothing: no scroll of ours, no state written, so no draw can lead to another.
-  expect(pane.asked).toEqual([])
-
-  // On the way up the stats row says what waits; with Activity's title back in view it comes in, and at the top all is live.
-  await pane.at(0)
-  await pane.at(older + 2)
-  Object.assign(values, arrivals[0]!(values.sessionLog))
-  Object.assign(values, arrivals[1]!(values.sessionLog))
-  await pane.at(list - 3)
-  expect((await pane.rows())[list - 1]).toBe(BEHIND)
-  for (const at of [list - 4, 0]) {
-    await pane.at(at)
-    expect(await pane.has('"ask 4"')).toBe(true)
-    expect(await pane.has(BEHIND)).toBe(false)
-  }
-  values.sessionLog = [...values.sessionLog, step(4, 7)]
-  await pane.at(0)
-  expect(await pane.has('Edited f4-7.ts')).toBe(true)
-  await pane.ui.unmount()
-})
-
-test('the desktop log holds too while the window is inside it; the Now line stays live', async ($, on) => {
-  const values = { ...READING(), phase: 'tool', phaseSince: 1 }
-  const pane = await livePane($, on, 'desktop', values)
-  await pane.at(60) // past the newest request, whatever a row measures there
-  const before = await pane.keys(/^(row|head|gap|note):/)
-  values.sessionLog = [...values.sessionLog, ask(4), step(4, 0, { status: 'running', endedAt: undefined })]
-  await pane.at(60)
-  expect(await pane.keys(/^(row|head|gap|note):/)).toEqual(before)
-  expect(await pane.has(BEHIND)).toBe(true)
-  expect(String((await pane.ui.findAll({ type: 'Svg' })).at(-1)?.props.alt)).toContain('● Working · Edited f4-0.ts')
-  await pane.at(0)
-  expect((await pane.keys(/^head:/))[0]).toBe('head:4')
-  expect(await pane.has(BEHIND)).toBe(false)
-  await pane.ui.unmount()
+// Every draw reads the clock, so after it has moved on only a kept tree is still the same one.
+const running = () => ({
+  agents: [A('a1', 'one'), A('a2', 'two')],
+  usage: { ...SEEDED.usage, startedAt: 6000 },
+  sessionLog: [
+    ...request(1, 2),
+    ask(2),
+    ...['a1', 'a2'].map(id => ({ id: `agent:${id}`, at: 2000, kind: 'agent', label: `job ${id}`, turn: 2, status: 'running', agentId: id })),
+  ] as object[],
 })
 
 for (const surface of SURFACES) {
-  test(`a held log answers at once to a fold, a filter and /clear, and its Stop is the row's own agent (${surface})`, async ($, on) => {
-    const agent = (id: string, turn: number, extra: object = {}) => ({ id: `agent:${id}`, at: turn * 1000, kind: 'agent', label: `job ${id}`, turn, status: 'running', agentId: id, ...extra })
-    const values = { agents: [A('a1', 'one'), A('a2', 'two')] as HorusAgent[], sessionLog: [...request(1, 2), ask(2), agent('a1', 2), agent('a2', 2), ask(3), step(3, 0)] as object[] }
-    const calls: unknown[] = []
-    on('ui.toast', () => ({ value: undefined }))
-    on('tool.call', (_, e) => {
-      calls.push((e as unknown as { task_id?: string }).task_id)
-      return { result: { message: 'stopped' } }
-    })
-    const pane = await livePane($, on, surface, values)
-    await pane.at(60)
-    // A request with its own agent arrives above, and one of the agents being read ends.
-    values.agents = [A('a1', 'one', 'done', 9000), A('a2', 'two'), A('a3', 'three')]
-    values.sessionLog = [...values.sessionLog.map(e => ((e as { id: string }).id === 'agent:a1' ? { ...e, status: 'done', endedAt: 7000 } : e)), ask(4), agent('a3', 4)]
-    await pane.at(60)
-    expect(await pane.keys(/^stop:agent:/)).toEqual(['stop:agent:a2']) // a1 has ended; a3 is not drawn yet
-    expect(await pane.has(/^5s$/)).toBe(true) // and a1's row says how long it took
-    await pane.ui.press({ key: 'stop:agent:a2' })
-    await pane.ui.press({ key: 'stop:agent:a2' })
-    expect(calls).toEqual(['a2'])
+  test(`a scroll hands back the tree as it stood; any change draws a new one (${surface})`, async ($, on) => {
+    const values: ReturnType<typeof running> & Record<string, unknown> = running()
+    const clock = seed(on, values)
+    const pane = await livePane($, surface)
+    // Scrolls twice with the clock moving on (the tree stands), then runs `change` and answers the tree it led to.
+    const after = async (change: () => unknown) => {
+      const before = await pane.tree()
+      for (const offset of [7, 30]) {
+        await clock.advance(5000)
+        await pane.at(offset)
+        expect(await pane.tree()).toBe(before)
+      }
+      await clock.advance(5000)
+      await change()
+      const now = await pane.tree()
+      expect(now).not.toBe(before)
+      return now
+    }
+    const add = (entry: object) => (values.sessionLog = [...values.sessionLog, entry])
+    expect(await after(() => (add(step(2, 5)), pane.at(31)))).toContain('Edited f2-5.ts')
+    await after(() => pane.at(31, 50)) // a new width
+    await pane.at(31)
+    expect(await after(() => pane.ui.press({ key: 'filter:tools' }))).toContain('[Tools]')
+    await after(() => pane.ui.press({ key: 'session-toggle' }))
+    await after(() => pane.ui.press({ key: 'session-toggle' }))
+    await after(() => pane.ui.redraw()) // asked again where it stands, so not by a scroll
+    await after(() => clock.advance(3_600_000).then(() => pane.at(31))) // the session clock's hour figure
+    expect(await after(() => (Object.assign(values, { agents: [], sessionLog: [] }), pane.at(31)))).toContain('Nothing yet')
+    await pane.ui.unmount()
+  })
 
-    await pane.ui.press({ key: 'turn:1' })
-    expect(await pane.has('Edited f1-0.ts')).toBe(true)
-    expect(await pane.has(BEHIND)).toBe(true) // still held
-    await pane.ui.press({ key: 'filter:agents' })
-    expect((await pane.keys(/^head:/))[0]).toBe('head:4') // a new filter is a new list
-    await pane.ui.press({ key: 'filter:all' })
-    await pane.at(60)
-    values.sessionLog = []
-    values.agents = []
-    await pane.at(60)
-    expect(await pane.has(/Nothing yet/)).toBe(true)
-    expect(await pane.keys(/^(row|stop:agent|agent):/)).toEqual([])
+  test(`Stop and ↗ in a kept tree act on their own agent (${surface})`, async ($, on) => {
+    const clock = seed(on, running())
+    const stopped: unknown[] = []
+    const opened: unknown[] = []
+    on('ui.toast', () => ({ value: undefined }))
+    on('ui.open', () => ({ value: { isPlaced: true } }))
+    on('state.set', (_, e, next) => (e.key === 'chamber' && opened.push(e.value), next(e)))
+    on('tool.call', (_, e) => (stopped.push((e as unknown as { task_id?: string }).task_id), { result: { message: 'stopped' } }))
+    const pane = await livePane($, surface)
+    let offset = 0
+    const scroll = async () => {
+      const before = await pane.tree()
+      await clock.advance(1000)
+      await pane.at(++offset)
+      expect(await pane.tree()).toBe(before)
+    }
+    for (const id of ['a2', 'a1']) {
+      await scroll()
+      await pane.ui.press({ key: `agent:${id}` })
+      await pane.ui.press({ key: `stop:agent:${id}` })
+      expect((await pane.ui.find({ key: `stop:agent:${id}` }))?.text).toBe('Sure?')
+      await scroll()
+      await pane.ui.press({ key: `stop:agent:${id}` })
+    }
+    expect(stopped).toEqual(['a2', 'a1'])
+    expect(opened).toEqual(['a2', 'a1'])
     await pane.ui.unmount()
   })
 }
+
+test('terminal and desktop each keep their own tree', async ($, on) => {
+  const clock = seed(on, running())
+  const panes = [await livePane($, 'terminal'), await livePane($, 'desktop')]
+  const before = await Promise.all(panes.map(p => p.tree()))
+  expect(before[0]).not.toBe(before[1])
+  for (const offset of [4, 9]) {
+    await clock.advance(5000)
+    for (const p of panes) await p.at(offset)
+    expect(await Promise.all(panes.map(p => p.tree()))).toEqual(before)
+  }
+  for (const p of panes) await p.ui.unmount()
+})
+
+test("a kept tree's clocks run on through a scroll, and a new tree sets them right", async ($, on) => {
+  const values: ReturnType<typeof running> & Record<string, unknown> = running()
+  const clock = seed(on, values)
+  const pane = await livePane($, 'terminal')
+  const shown = async () => (await pane.ui.find({ type: 'Text', in: 'clock:session' }))?.text
+  const before = await pane.tree()
+  expect(await shown()).toBe('01:00')
+  for (const offset of [5, 9]) {
+    await clock.advance(5000)
+    await pane.ui.advance(5000)
+    await pane.at(offset)
+  }
+  expect(await pane.tree()).toBe(before)
+  expect(await shown()).toBe('01:10')
+  values.sessionLog = [...values.sessionLog, step(2, 5)]
+  await pane.at(10)
+  expect(await shown()).toBe('01:10')
+  await pane.ui.unmount()
+})
+
+// The kit raises no ui.close, so the pane's own hooks are taken from registerPane and called as the engine calls them.
+test('a pane closed and opened again gets a new tree: the clocks of the kept one would start from its old times', async () => {
+  type Hook = ($: unknown, e: unknown, next: (e: unknown) => unknown) => unknown
+  const hooks = new Map<string, Hook>()
+  registerPane(((event: string, matcher: { component?: string }, hook: Hook) => hooks.set(matcher.component ?? event, hook)) as unknown as On)
+  const element = (props: unknown) => ({ props })
+  const $ = {
+    clock: { now: async () => 1 },
+    state: { get: async () => ({ value: undefined, version: 0 }) },
+    ui: { resolve: () => ({ Box: element, Text: element, Button: element, Client: element }) },
+  }
+  const draw = (offset: number) => hooks.get('Pane')!($, { surface: 'terminal', props: { ...PANE.props, scroll: { offset, bodyRows: 12 } } }, () => undefined)
+  const first = await draw(0)
+  expect((await draw(5)) === first).toBe(true)
+  expect(await hooks.get('ui.close')!($, { id: 'horus' }, e => e)).toEqual({ id: 'horus' })
+  expect((await draw(0)) === first).toBe(false)
+})

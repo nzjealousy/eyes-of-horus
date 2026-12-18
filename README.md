@@ -42,7 +42,7 @@ What Claude did for each thing you asked, at the bottom of the Gods pane, newest
 - Stop turn on the top line and Stop on each running agent's row each need two clicks: the first turns the button into "Sure?", the second stops, and it resets after 3 seconds;
 - clicking an agent's row opens its chamber in the Temple.
 
-It holds the newest 400 entries; the pane scrolls. Scroll into the list and what you read stays put: newer requests wait, the list says "New activity above", and they come in when you scroll back up to the Activity title.
+It holds the newest 400 entries; the pane scrolls.
 
 When an agent finishes or fails, a short toast says so.
 

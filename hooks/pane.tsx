@@ -1,12 +1,12 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, On } from 'claude-code'
+import type { EngineInterface, On, RenderElement } from 'claude-code'
 
-import type { HorusAgent, HorusHallFilter, HorusLogEntry, HorusProgress, HorusTaskStatus, HorusUsage } from '../types'
+import type { HorusAgent, HorusLogEntry, HorusProgress, HorusTaskStatus, HorusUsage } from '../types'
 import { fmtElapsed } from './clients/agent-clock'
 import * as core from './core'
 import { GOD_H, GOD_TIERS, GOD_W, godGlyph, godName, godSvg, slaveKey, tierOf } from './gods'
 import { FILTER_LABEL, fmtSpan, HALL_FILTERS, hallLines, nowLine, statsLine, toggleTurn } from './hall'
-import type { HallHead, HallLine, HallRow } from './hall'
+import type { HallHead, HallRow } from './hall'
 import { motionCss, motionOn, setMotion } from './motion'
 import { openChamber, stopControls } from './stop'
 import * as T from './theme'
@@ -528,38 +528,12 @@ async function openPane($: EngineInterface) {
   isOpen = r?.isPlaced ?? isOpen
 }
 
-// --- a person who has scrolled into the Activity list keeps the lines they read. New lines come in above them (the newest
-// request is first) and cards grow above those, so what each surface drew last is kept, and drawn again while its window's
-// top row is inside the list. Nothing is scrolled: the tree above the window just does not grow.
-export const HALL_HEAD_ROWS = 4 // the list starts under Activity's title, Now, filter and stats rows
-export const BEHIND = 'New activity above: scroll up to see it'
-type Drawn = {
-  log: readonly HorusLogEntry[]
-  agents: readonly HorusAgent[]
-  flow: HorusProgress | null
-  filter: HorusHallFilter
-  /** The newest request drawn. */
-  upTo: number
-  /** The tree's rows above Activity's title, and above the second request (where what the first gains comes in above). */
-  head: number
-  older: number
-  isHeld: boolean
-}
-// shortcut: module state, lost on a hot reload (the next draw is live), and one per surface: two desktop windows on one
+// --- every step of a scroll asks for the pane again, and a slow answer lets the desktop snap the pane back to where it was.
+// So each surface's last tree is kept, and handed back while nothing but the scroll differs from what it was drawn from.
+type Drawn = { from: string; offset: number; bodyRows: number; tree: RenderElement }
+// shortcut: module state, lost on a hot reload (the next draw is fresh), and one per surface: two desktop windows on one
 // session would share it.
 const drawn: { terminal?: Drawn; desktop?: Drawn } = {}
-
-/**
- * How much of the last drawing stands, the window's top being on row `at`. `live`: none of it, the top is above the list.
- * `follow`: it is inside the newest request, whose own steps still come in (below); later requests and cards wait.
- * `still`: it is past that, so all of it stands. Once held it stays so until Activity's title is back in the window, which
- * leaves the stats row's hint in sight on the way up. /clear and a filter press let go at once.
- */
-const holdOf = (d: Drawn, at: number, filter: HorusHallFilter, log: readonly HorusLogEntry[]): 'live' | 'follow' | 'still' => {
-  const isLetGo = d.filter !== filter || !log.some(e => e.id === d.log.at(-1)?.id)
-  if (isLetGo || at <= (d.isHeld ? d.head : d.head + HALL_HEAD_ROWS)) return 'live'
-  return at < d.older ? 'follow' : 'still'
-}
 
 export const registerPane = (on: On) => {
   // core.ts holds the module's one unmatched session.start (validate refuses a second), so this hook is
@@ -585,19 +559,27 @@ export const registerPane = (on: On) => {
     return <Svg source={BACKDROP_SVG} alt="Obsidian black with a faint gold Eye of Horus" />
   })
 
+  // A pane opened again starts its clocks from the tree it gets, so that one must be new.
+  on('ui.close', { id: PANE }, ($, e, next) => {
+    delete drawn.terminal
+    delete drawn.desktop
+    return next(e)
+  })
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     if (e.surface !== 'terminal' && e.surface !== 'desktop') return next(e)
     const ui = $.ui.resolve(e)
     const { Box, Text, Button, Client } = ui
     const W = Math.max(20, e.props.bodyColumns)
-    const [agentsNow, flowNow, logNow, use, folded, moving, now, ph, phSince, filter, marks, seq, tid, armed] = await Promise.all([
+    const now = await $.clock.now()
+    // Read on every draw, also one that hands back the kept tree: these reads are what redraws the pane on a change.
+    const state = await Promise.all([
       read($, agents),
       read($, progress),
       read($, sessionLog),
       read($, usage),
       read($, paneCollapsed),
       read($, motion),
-      $.clock.now(),
       read($, phase),
       read($, phaseSince),
       read($, hallFilter),
@@ -606,14 +588,16 @@ export const registerPane = (on: On) => {
       read($, turnId),
       read($, armedStop),
     ])
+    const [list, flow, log, use, folded, moving, ph, phSince, filter, marks, seq, tid, armed] = state
     setMotion(moving) // before any drawing is built
+    const { scroll, ...props } = e.props
+    // The clocks in a kept tree tick by themselves, but for the session clock's hour figure (clockGroups).
+    const from = JSON.stringify([props, state, Math.floor(sessionMs(use, now) / 3_600_000)])
     const last = drawn[e.surface]
-    const hold = last === undefined ? 'live' : holdOf(last, e.props.scroll.offset, filter, logNow)
-    const kept = hold === 'live' ? undefined : last
-    const list = kept ? kept.agents : agentsNow
-    const flow = kept ? kept.flow : flowNow
-    const log = kept && hold === 'still' ? kept.log : logNow
-    let topRows = 0 // the Gods section's height, in rows
+    if (last?.from === from && (last.offset !== scroll.offset || last.bodyRows !== scroll.bodyRows)) {
+      drawn[e.surface] = { ...last, ...scroll }
+      return last.tree
+    }
     const cards = buildCards(list, flow, now)
     const godCards = cards.filter(c => c.tier !== undefined)
     const slaveCards = cards.filter(c => c.tier === undefined)
@@ -714,8 +698,6 @@ export const registerPane = (on: On) => {
             ...s.running.map(card),
             ...s.finished.map(card),
           ]
-      // shortcut: a desktop row is taken as DESKTOP_ROW_PX, its real height being unknown here: off by a few rows at most.
-      topRows = y / DESKTOP_ROW_PX
       return (
         <Box key="agents" flexDirection="column">
           {header}
@@ -814,7 +796,6 @@ export const registerPane = (on: On) => {
               ...slaveCards.map(terminalCard),
             ]),
       ]
-      topRows = rows.length
       return (
         <Box key="agents" flexDirection="column">
           {rows}
@@ -825,28 +806,10 @@ export const registerPane = (on: On) => {
     // --- Activity: a folding header, the Now line, the filter chips, the one-line stats, and every display
     // line (request headers and their rows; the log holds core.LOG_CAP entries at most), scrolled by the pane itself.
     const top = desktopTop() ?? terminalTop()
-    const running = ph === 'idle' ? undefined : seq
-    const lines = hallLines(log, filter, marks, now, running, kept?.upTo)
-    const turnAt = (l?: HallLine) => (l?.kind === 'head' ? l.turn : -1)
-    const newest = turnAt(lines[0])
-    const fresh = kept ? hallLines(logNow, filter, marks, now, running) : lines
-    const isBehind = fresh.length !== lines.length || turnAt(fresh[0]) !== newest
-    const head = topRows + 1
-    const second = lines.findIndex((l, i) => i > 0 && l.kind === 'head')
-    const note = lines[0]?.kind === 'head' && lines[0].note !== '' ? 1 : 0
-    drawn[e.surface] = {
-      log,
-      agents: list,
-      flow,
-      filter,
-      upTo: lines.length === 0 ? Infinity : newest,
-      head,
-      older: second < 0 ? Infinity : head + HALL_HEAD_ROWS + second + note,
-      isHeld: kept !== undefined,
-    }
+    const lines = hallLines(log, filter, marks, now, ph === 'idle' ? undefined : seq)
 
     // An agent's tag: its god's name, else its short type; undefined for an id the agents list no longer holds.
-    const agentType = (id: string) => agentsNow.find(a => a.id === id)?.type
+    const agentType = (id: string) => list.find(a => a.id === id)?.type
     const tagOf = (id: string) => {
       const type = agentType(id)
       const tier = type === undefined ? undefined : tierOf(type)
@@ -863,7 +826,7 @@ export const registerPane = (on: On) => {
     const stopTurn = () => $.turn.abort({ turnId: tid }).catch(() => $.ui.toast(`${PANE_TITLE}: that turn is no longer running`))
     const canStopTurn = ph !== 'idle' && tid !== ''
 
-    const nowInfo = nowLine(logNow, ph, phSince, tagOf)
+    const nowInfo = nowLine(log, ph, phSince, tagOf)
     const nowMs = nowInfo.since === undefined ? undefined : Math.max(0, now - nowInfo.since)
     const nowRow =
       e.surface === 'desktop' && 'Svg' in ui ? (
@@ -919,6 +882,7 @@ export const registerPane = (on: On) => {
       </Box>
     )
 
+    const newest = lines[0]?.kind === 'head' ? lines[0].turn : -1
     const headNode = (hd: HallHead) => {
       const dur = fmtSpan(hd.ms)
       const toggle = () => update($, hallOpen, m => toggleTurn(m, hd.turn, newest))
@@ -947,8 +911,6 @@ export const registerPane = (on: On) => {
         </Box>
       )
     }
-    // A line that stands still keeps its place and words, but its mark, time and Stop are those of now.
-    const entryNow = hold === 'still' ? new Map(logNow.map(x => [x.id, x])) : undefined
     const keys = new Map<string, number>()
     // No list index in a key: a line added above would re-key every row under it. An id seen before (none should be) is numbered.
     const rowKey = ({ turn, id }: HorusLogEntry) => {
@@ -958,9 +920,8 @@ export const registerPane = (on: On) => {
       return n === 0 ? key : `${key}#${n}`
     }
     const rowNode = (r: HallRow) => {
-      const x = entryNow?.get(r.entry.id) ?? r.entry
-      const key = rowKey(r.entry)
-      const dur = r.dur === '…' && x.endedAt !== undefined ? fmtSpan(x.endedAt - x.at) : r.dur
+      const x = r.entry
+      const key = rowKey(x)
       const tag = x.agentId === undefined ? undefined : tagOf(x.agentId)
       // Only a step that runs or failed is marked: the rest are done.
       const isPlain = x.kind === 'reply' || x.status === undefined || x.status === 'done'
@@ -968,7 +929,7 @@ export const registerPane = (on: On) => {
       const tagText = tag === undefined ? '' : `${trunc(tag, Math.min(10, Math.floor(W / 4)))}${r.sub ? ' ' : ' · '}`
       // A running agent's row ends in its Stop Button (a lone tool call has no stop of its own).
       const stopId = x.kind === 'agent' && x.status === 'running' ? x.agentId : undefined
-      const room = W - lead.length - tagText.length - (dur ? dur.length + 1 : 0) - (stopId === undefined ? 0 : 6)
+      const room = W - lead.length - tagText.length - (r.dur ? r.dur.length + 1 : 0) - (stopId === undefined ? 0 : 6)
       // The count gives way where it would leave the step itself under 8 columns.
       const words = (n: number) => (r.text !== '' && n - r.tail.length < 8 ? trunc(r.text, n) : trunc(r.text, n - r.tail.length) + r.tail)
       return (
@@ -994,27 +955,25 @@ export const registerPane = (on: On) => {
               </Box>
             ) : null}
           </Box>
-          {dur === '' ? null : <Text mono dimColor>{dur}</Text>}
+          {r.dur === '' ? null : <Text mono dimColor>{r.dur}</Text>}
           {stopId === undefined ? null : <Box marginLeft={1}>{stopButton(`agent:${stopId}`, 'Stop', stopAgent(stopId))}</Box>}
         </Box>
       )
     }
     const stats = trunc(statsLine(use.turns, sessionMs(use, now), use.contextPct, W), W)
-    // What waits above is said on rows that are there anyway, so saying it moves nothing: the stats row and the blank ones.
-    const behind = isBehind ? trunc(BEHIND, W) : undefined
     // A closed request's line of counts; a blank line sets an open request off from the next one.
     const lineNodes = lines.flatMap((l, i) => {
       if (l.kind === 'row') return [rowNode(l)]
       const before = lines[i - 1]
       const isAfterOpen = before !== undefined && (before.kind === 'row' || before.open)
       return [
-        ...(isAfterOpen ? [<Text key={`gap:${l.turn}`} mono color={T.gold}>{behind ?? ' '}</Text>] : []),
+        ...(isAfterOpen ? [<Text key={`gap:${l.turn}`} mono> </Text>] : []),
         headNode(l),
         ...(l.note === '' ? [] : [<Text key={`note:${l.turn}`} mono dimColor>{`     ${trunc(l.note, W - 5)}`}</Text>]),
       ]
     })
 
-    return (
+    const tree = (
       <Box flexDirection="column" width={W}>
         {top}
         <Text> </Text>
@@ -1035,7 +994,7 @@ export const registerPane = (on: On) => {
           )}
           {nowRow}
           {folded.session ? null : filters}
-          {behind === undefined ? <Text mono dimColor>{stats}</Text> : <Text mono color={T.gold}>{behind}</Text>}
+          <Text mono dimColor>{stats}</Text>
           {folded.session
             ? null
             : log.length === 0
@@ -1046,5 +1005,7 @@ export const registerPane = (on: On) => {
         </Box>
       </Box>
     )
+    drawn[e.surface] = { from, ...scroll, tree }
+    return tree
   })
 }

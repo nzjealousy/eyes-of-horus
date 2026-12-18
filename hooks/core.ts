@@ -102,6 +102,8 @@ export function promptOf(text: string): string {
     if (end < 0) return ''
     s = s.slice(end + close.length).trim()
   }
+  // An agent's report, sent as a prompt: all of it is the agent's and the harness's words.
+  if (/^(?:Another Claude session sent a message:\s*)?<agent-message\s/.test(s)) return ''
   return /^<command-(?:name|message|args)>/.test(s) ? (/<command-name>([^<]*)/.exec(s)?.[1]?.trim() ?? '') : s
 }
 const str = (v: unknown) => (typeof v === 'string' ? v : undefined)

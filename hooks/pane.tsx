@@ -535,6 +535,13 @@ type Drawn = { from: string; offset: number; bodyRows: number; tree: RenderEleme
 // session would share it.
 const drawn: { terminal?: Drawn; desktop?: Drawn } = {}
 
+// A fold makes the pane shorter or longer, and the app may lose the person's place over it: the line they pressed is brought
+// back once the pane is drawn anew. Work started in a press ends with it, so a timer does it; a refused scroll is fine.
+// shortcut: a fixed wait, over the engine's ten redraws a second; a slower redraw leaves the pane where it is.
+export const REVEAL_MS = 250
+export const reveal = ($: EngineInterface, key: string, block: 'start' | 'nearest') =>
+  $.clock.after(REVEAL_MS, () => $.ui.scroll({ in: PANE, to: { key }, block }).catch(() => undefined))
+
 export const registerPane = (on: On) => {
   // core.ts holds the module's one unmatched session.start (validate refuses a second), so this hook is
   // registered under both values of a matcher key, which together cover every session.
@@ -604,6 +611,11 @@ export const registerPane = (on: On) => {
     const { gods, slaves } = roster(list)
     const summary = summaryLine(cards, use)
     const fold = (k: 'session' | 'agents' | 'running' | 'finished') => update($, paneCollapsed, p => ({ ...p, [k]: !p[k] }))
+    // Unfolded, the log starts at the pane's top; folded, its title only has to be in view.
+    const foldLog = async () => {
+      await fold('session')
+      reveal($, 'session-toggle', folded.session ? 'start' : 'nearest')
+    }
     // A folded group keeps its head and count and hides its cards.
     const groupToggle = (k: 'running' | 'finished', text: string) => (
       <Button key={`${k}-toggle`} plain dimColor onPress={() => fold(k)}>
@@ -885,7 +897,10 @@ export const registerPane = (on: On) => {
     const newest = lines[0]?.kind === 'head' ? lines[0].turn : -1
     const headNode = (hd: HallHead) => {
       const dur = fmtSpan(hd.ms)
-      const toggle = () => update($, hallOpen, m => toggleTurn(m, hd.turn, newest))
+      const toggle = async () => {
+        await update($, hallOpen, m => toggleTurn(m, hd.turn, newest))
+        reveal($, `turn:${hd.turn}`, 'nearest')
+      }
       const arrow = hd.open ? '▾' : '▸'
       const mark = <Text mono color={hd.mark && STATUS_COLOR[hd.mark]}>{`${desk ? ' ' : ''}${hd.mark ? GLYPH[hd.mark] : ' '} `}</Text>
       const room = W - dur.length - (desk ? 7 : 5)
@@ -980,13 +995,13 @@ export const registerPane = (on: On) => {
         <Box flexDirection="column" width={W}>
           {desk ? (
             <Box flexDirection="row">
-              <Button key="session-toggle" plain onPress={() => fold('session')}>
+              <Button key="session-toggle" plain onPress={foldLog}>
                 {folded.session ? '▸' : '▾'}
               </Button>
               <Text mono bold color={T.gold}>{` ${HALL_LABEL}`}</Text>
             </Box>
           ) : (
-            <Button key="session-toggle" plain onPress={() => fold('session')}>
+            <Button key="session-toggle" plain onPress={foldLog}>
               <Text bold color={T.gold}>
                 {folded.session ? '▸' : '▾'} {HALL_LABEL}
               </Text>

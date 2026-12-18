@@ -1,4 +1,4 @@
-import type { On, RenderSurface } from 'claude-code'
+import type { EngineInterface, On, RenderSurface } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { expect, mock, test } from 'claude-code/testing'
 
@@ -11,6 +11,8 @@ import {
   barFill,
   buildCards,
   registerPane,
+  reveal,
+  REVEAL_MS,
   roster,
   cardLayout,
   clockSvg,
@@ -345,6 +347,21 @@ const titleOf = async (ui: Finder, surface: string) =>
   surface === 'desktop'
     ? `${(await ui.find({ key: 'session-toggle' }))?.text}${(await ui.find({ type: 'Text', text: / Activity$/ }))?.text}`
     : (await ui.find({ key: 'session-toggle' }))?.text
+
+// The kit answers no `$.ui.scroll`, so the request is checked on a stand-in; the arrows' presses are in the fold tests below.
+test('a pressed log line is brought back after the redraw, and a refused scroll is dropped', async () => {
+  const timers: [number, () => unknown][] = []
+  const asked: unknown[] = []
+  const scroll = (args: unknown) => {
+    asked.push(args)
+    return Promise.reject(new Error('refused'))
+  }
+  reveal({ clock: { after: (ms: number, f: () => unknown) => timers.push([ms, f]) }, ui: { scroll } } as unknown as EngineInterface, 'turn:1', 'nearest')
+  expect(asked).toEqual([]) // not before the pane is drawn anew
+  expect(timers.map(([ms]) => ms)).toEqual([REVEAL_MS])
+  await timers[0]![1]()
+  expect(asked).toEqual([{ in: 'horus', to: { key: 'turn:1' }, block: 'nearest' }])
+})
 
 test('Activity and Gods fold and unfold', async ($, on) => {
   seed(on, SEEDED)

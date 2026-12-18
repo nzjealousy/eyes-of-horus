@@ -104,7 +104,7 @@ test('the eye is 82 x 32 before layout and otherwise sized from the region width
     }
   }
   // Skin fills the whole frame now, so the eye's size is read off its opening: the cells in the sclera's colours.
-  const extent = (w: number, h: number) => {
+  const extent = (w: number, h: number): [number, number] => {
     const lit = eyeCells(w, h, { ox: 0, oy: 0, open: 1 }).map(r => r.map(s => s[0] !== BLANK && (s[1] === white || s[1] === dim)))
     const xs = lit.flatMap(r => r.flatMap((on, x) => (on ? [x] : [])))
     return [Math.max(...xs) - Math.min(...xs) + 1, lit.filter(r => r.includes(true)).length]

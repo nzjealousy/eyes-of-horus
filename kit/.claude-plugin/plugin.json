@@ -1,6 +1,6 @@
 {
   "name": "horus-kit",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Installs the eyes-of-horus mod with its god agents and orchestrator, and adds /horus-kit:setup to copy a notes-vault memory and working rules.",
   "author": { "name": "nzjealousy" },
   "license": "MIT",

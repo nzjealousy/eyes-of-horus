@@ -31,6 +31,7 @@ import {
   trunc,
   X0,
 } from '../hooks/pane'
+import { plainKeys } from './mount'
 
 const A = (id: string, title: string, status: HorusAgent['status'] = 'running', endedAt?: number, type = 'worker'): HorusAgent => ({
   id,
@@ -275,7 +276,7 @@ test('the pane draws cards and the rail, and a press opens the agent in the Temp
   })
 
   for (const surface of ['terminal', 'desktop'] as const) {
-    const ui = await $.ui.mount({ ...PANE, surface })
+    const ui = await plainKeys($.ui.mount({ ...PANE, surface }))
     expect((await ui.find({ type: 'Text', text: '3 requests · 2 min · context 42% full' }))?.text).toBeDefined()
     expect(await ui.find({ type: 'Text', text: '"make it so"' })).toBeDefined()
     // Compact rows: no │ connector rows between entries (there used to be 2 for these 3 entries).
@@ -310,7 +311,7 @@ test('the pane draws cards and the rail, and a press opens the agent in the Temp
 
 test('desktop: header tiles, one Svg per card, groups and a planned card; terminal: god glyphs', async ($, on) => {
   seed(on, SEEDED)
-  const desk = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const desk = await plainKeys($.ui.mount({ ...PANE, surface: 'desktop' }))
   const svgs = await desk.findAll({ type: 'Svg' })
   const alts = svgs.map(s => String(s.props.alt))
   expect(alts).toContain('Gods: ≈$0.42, 12k tokens, 02:05')
@@ -327,7 +328,7 @@ test('desktop: header tiles, one Svg per card, groups and a planned card; termin
   expect(String(svgs.at(-1)?.props.alt)).toBe('Idle: waiting for you')
   await desk.unmount()
 
-  const term = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const term = await plainKeys($.ui.mount({ ...PANE, surface: 'terminal' }))
   expect(await term.find({ type: 'Svg' })).toBeUndefined()
   expect(await term.find({ type: 'Text', text: '𓅃 ' })).toBeDefined() // Horus for the careful agent
   expect(await term.find({ type: 'Text', text: ' Planned task' })).toBeDefined()
@@ -351,12 +352,12 @@ test('Activity and Gods fold and unfold', async ($, on) => {
   // Each step mounts afresh, so the check reads what the press wrote without leaning on redraw timing.
   for (const surface of ['terminal', 'desktop'] as const) {
     const press = async (key: string) => {
-      const ui = await $.ui.mount({ ...PANE, surface })
+      const ui = await plainKeys($.ui.mount({ ...PANE, surface }))
       await ui.press({ key })
       await ui.unmount()
-      return $.ui.mount({ ...PANE, surface })
+      return plainKeys($.ui.mount({ ...PANE, surface }))
     }
-    let ui = await $.ui.mount({ ...PANE, surface })
+    let ui = await plainKeys($.ui.mount({ ...PANE, surface }))
     expect(await titleOf(ui, surface)).toBe('▾ Activity')
     expect((await ui.find({ key: 'agents-toggle' }))?.text).toBe('Collapse')
     await ui.unmount()
@@ -385,14 +386,32 @@ test('Activity and Gods fold and unfold', async ($, on) => {
   }
 })
 
+test('a press on the desktop pane gives every Button a new key, so the pressed one lets go of the focus; the terminal keeps them', async ($, on) => {
+  seed(on, SEEDED)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const keys = async () => (await ui.findAll({ type: 'Button' })).map(b => b.key)
+    const before = await keys()
+    expect(before.length).toBeGreaterThan(5)
+    await ui.press({ key: 'filter:all' }) // already chosen: the press alone must do it
+    const after = await keys()
+    if (surface === 'terminal') expect(after).toEqual(before)
+    else {
+      expect(after.filter(k => before.includes(k))).toEqual([])
+      expect(after.map(k => k?.replace(/~1$/, ''))).toEqual(before)
+    }
+    await ui.unmount()
+  }
+})
+
 test('Running and Finished fold apart: a folded group keeps its head and count, its cards go', async ($, on) => {
   seed(on, SEEDED)
   for (const surface of ['terminal', 'desktop'] as const) {
     const press = async (key: string) => {
-      const ui = await $.ui.mount({ ...PANE, surface })
+      const ui = await plainKeys($.ui.mount({ ...PANE, surface }))
       await ui.press({ key })
       await ui.unmount()
-      return $.ui.mount({ ...PANE, surface })
+      return plainKeys($.ui.mount({ ...PANE, surface }))
     }
     const label = (open: boolean, s: string) => (surface === 'desktop' ? (open ? 'Collapse' : 'Expand') : `${open ? '▾' : '▸'} ${s}`)
     const heads = async (ui: Awaited<ReturnType<typeof press>>) =>
@@ -427,21 +446,21 @@ test('empty state, and other panes and backdrops go to the engine', async ($, on
     return <Text>engine</Text>
   })
   for (const surface of ['terminal', 'desktop'] as const) {
-    const ui = await $.ui.mount({ ...PANE, surface })
+    const ui = await plainKeys($.ui.mount({ ...PANE, surface }))
     // No agents yet: the roster still shows every god and worker, waiting.
     if (surface === 'desktop') expect((await ui.findAll({ type: 'Svg' })).some(s => String(s.props.alt).startsWith('Ra waiting'))).toBe(true)
     else expect(await ui.find({ type: 'Text', text: '·Ra ' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /Nothing yet/ })).toBeDefined()
     await ui.unmount()
-    const other = await $.ui.mount({ ...PANE, requestId: 'other', surface })
+    const other = await plainKeys($.ui.mount({ ...PANE, requestId: 'other', surface }))
     expect((await other.find({ type: 'Text' }))?.text).toBe('engine')
     await other.unmount()
   }
   const glass = { blur: 18, tint: '#0c0816', opacity: 0.78 }
-  const mine = await $.ui.mount({ plugin: 'eyes-of-horus', component: 'Backdrop', requestId: 'backdrop', surface: 'desktop', props: { scene: 'horus', plugin: 'eyes-of-horus', glass } })
+  const mine = await plainKeys($.ui.mount({ plugin: 'eyes-of-horus', component: 'Backdrop', requestId: 'backdrop', surface: 'desktop', props: { scene: 'horus', plugin: 'eyes-of-horus', glass } }))
   expect(await mine.find({ type: 'Svg' })).toBeDefined()
   await mine.unmount()
-  const theirs = await $.ui.mount({ plugin: 'eyes-of-horus', component: 'Backdrop', requestId: 'backdrop', surface: 'desktop', props: { scene: 'x', plugin: 'other', glass } })
+  const theirs = await plainKeys($.ui.mount({ plugin: 'eyes-of-horus', component: 'Backdrop', requestId: 'backdrop', surface: 'desktop', props: { scene: 'x', plugin: 'other', glass } }))
   expect((await theirs.find({ type: 'Text' }))?.text).toBe('engine')
   await theirs.unmount()
 })
@@ -503,7 +522,7 @@ test('Activity: request headers, plain steps, Now line, filter chips and folds o
   seed(on, HALL)
   for (const surface of ['terminal', 'desktop'] as const) {
     // Tall enough that both turns, opened, fit the pane.
-    const mount = () => $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 60, scroll: { offset: 0, bodyRows: 80 } }, surface })
+    const mount = () => plainKeys($.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 60, scroll: { offset: 0, bodyRows: 80 } }, surface }))
     const press = async (key: string) => {
       const ui = await mount()
       await ui.press({ key })
@@ -570,10 +589,10 @@ test('Now line in the pane: running agents by name, with their clock (phase and 
   const log = HALL.sessionLog.filter(l => l.id !== 'tu2')
   seed(on, { ...HALL, sessionLog: log })
   // 60 columns: the Now line's text gets W less the clock and the Stop slot.
-  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 60 }, surface: 'terminal' })
+  const ui = await plainKeys($.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 60 }, surface: 'terminal' }))
   expect(await ui.find({ type: 'Text', text: /● 1 agent working · Horus/ })).toBeDefined()
   await ui.unmount()
-  const app = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const app = await plainKeys($.ui.mount({ ...PANE, surface: 'desktop' }))
   expect(String((await app.findAll({ type: 'Svg' })).at(-1)?.props.alt)).toBe('● 1 agent working · Horus · 00:04')
   await app.unmount()
 })
@@ -585,7 +604,7 @@ test('request headers keep their duration but carry no bar strip, at any width, 
   seed(on, HALL)
   for (const surface of SURFACES)
     for (const bodyColumns of [40, 60, 120]) {
-      const ui = await $.ui.mount({ ...PANE, props: { ...TALL, bodyColumns }, surface })
+      const ui = await plainKeys($.ui.mount({ ...PANE, props: { ...TALL, bodyColumns }, surface }))
       expect(await headOf(ui, surface, 2)).toBe('▾ ● "go on"')
       expect(await ui.find({ type: 'Text', text: /^5s$/ })).toBeDefined() // turn 2's time, 61..66 s
       expect(await ui.find({ type: 'Text', text: /[━─]/ })).toBeUndefined()
@@ -617,7 +636,7 @@ test('Activity as drawn: newest first, marks, counts and quotes, every line with
   seed(on, STORY)
   for (const surface of SURFACES)
     for (const bodyColumns of [24, 46, 60]) {
-      const ui = await $.ui.mount({ ...PANE, props: { ...TALL, bodyColumns }, surface })
+      const ui = await plainKeys($.ui.mount({ ...PANE, props: { ...TALL, bodyColumns }, surface }))
       const all = await ui.findAll({})
       // The header and row Boxes, and the loose lines between them: a request's counts and the gap after an open one.
       const lines = all
@@ -651,7 +670,7 @@ const MANY = {
 test('Activity draws every process in the log, not a window of it, on both surfaces', async ($, on) => {
   seed(on, MANY)
   for (const surface of SURFACES) {
-    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 60 }, surface })
+    const ui = await plainKeys($.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 60 }, surface }))
     for (let i = 0; i < 150; i++) expect(await ui.find({ type: 'Text', text: `Edited file${i}.ts` })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /older|newer/ })).toBeUndefined()
     await ui.unmount()
@@ -665,7 +684,7 @@ for (const [name, values] of [
   test(`no Stop turn while ${name}`, async ($, on) => {
     seed(on, values)
     for (const surface of SURFACES) {
-      const ui = await $.ui.mount({ ...PANE, surface })
+      const ui = await plainKeys($.ui.mount({ ...PANE, surface }))
       expect(await ui.find({ key: 'stop:turn' })).toBeUndefined()
       await ui.unmount()
     }
@@ -681,7 +700,7 @@ test('Stop turn: one press arms it (Sure?), a second aborts the running turn, an
   })
   for (const surface of SURFACES) {
     aborted.length = 0
-    const mount = () => $.ui.mount({ ...PANE, surface })
+    const mount = () => plainKeys($.ui.mount({ ...PANE, surface }))
     const label = async () => {
       const ui = await mount()
       const text = (await ui.find({ key: 'stop:turn' }))?.text
@@ -715,7 +734,7 @@ test('a Stop turn whose turn already ended toasts instead of failing', async ($,
     return { value: undefined }
   })
   for (const surface of SURFACES) {
-    const ui = await $.ui.mount({ ...PANE, surface })
+    const ui = await plainKeys($.ui.mount({ ...PANE, surface }))
     await ui.press({ key: 'stop:turn' })
     await ui.press({ key: 'stop:turn' })
     await ui.unmount()
@@ -741,7 +760,7 @@ test('Stop on running agent rows only: two presses call TaskStop with its id, to
     calls.length = 0
     toasts.length = 0
     refuse = false
-    const mount = () => $.ui.mount({ ...PANE, props: TALL, surface })
+    const mount = () => plainKeys($.ui.mount({ ...PANE, props: TALL, surface }))
     const press = async (key: string) => {
       const ui = await mount()
       await ui.press({ key })
@@ -793,7 +812,7 @@ test("the Stop Button's own TaskStop call is not logged and leaves the phase alo
     toasts.push(e.text)
     return { value: undefined }
   })
-  const ui = await $.ui.mount({ ...PANE, props: TALL, surface: 'terminal' })
+  const ui = await plainKeys($.ui.mount({ ...PANE, props: TALL, surface: 'terminal' }))
   await ui.press({ key: 'stop:agent:a1' })
   await ui.press({ key: 'stop:agent:a1' })
   await ui.unmount()
@@ -823,13 +842,13 @@ test('an agent row and its tools in Activity open that agent in the Temple, as �
     return next(e)
   })
   // All holds the agent's row alone and the main loop's plain one; Agents lists the agent's steps too.
-  const chips = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const chips = await plainKeys($.ui.mount({ ...PANE, surface: 'terminal' }))
   expect((await chips.findAll({ type: 'Button' })).map(x => x.key).filter(k => k?.startsWith('hall-agent:'))).toEqual(['hall-agent:1:agent:a1'])
   expect(await chips.find({ type: 'Text', text: 'Searched for main' })).toBeDefined()
   await chips.press({ key: 'filter:agents' })
   await chips.unmount()
   for (const surface of ['terminal', 'desktop'] as const) {
-    const ui = await $.ui.mount({ ...PANE, surface })
+    const ui = await plainKeys($.ui.mount({ ...PANE, surface }))
     const keys = (await ui.findAll({})).map(x => x.key).filter((k): k is string => k?.startsWith('hall-agent:') === true)
     expect(keys.map(k => k.split(':').slice(2).join(':'))).toEqual(['agent:a1', 'tu1'])
     // The Button holds the row's own label as its child text (no `label` prop), so the row reads as before.
@@ -860,7 +879,7 @@ type Surface = Extract<RenderSurface, 'terminal' | 'desktop'>
 // The pane of a live session, mounted once; `at` scrolls it (and draws what changed).
 async function livePane($: Engine, surface: Surface) {
   const props = (offset: number, bodyColumns: number) => ({ ...PANE.props, bodyColumns, scroll: { offset, bodyRows: 12 } })
-  const ui = await $.ui.mount({ ...PANE, props: props(0, 60), surface })
+  const ui = await plainKeys($.ui.mount({ ...PANE, props: props(0, 60), surface }))
   return {
     ui,
     keys: async (what: RegExp) => (await ui.findAll({})).flatMap(x => (x.key !== undefined && what.test(x.key) ? [x.key] : [])),

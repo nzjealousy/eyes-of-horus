@@ -33,17 +33,19 @@ type StopResult = { deny?: string; isError?: true; text?: string; result?: { mes
  * The Stop controls of the pane titled `title` (its toasts' prefix). `armed` is the caller's own read of `armedStop`,
  * so its drawing follows the arming. A first press arms the Button's key (it reads Sure?), a second within
  * STOP_ARM_MS runs `run`; a press on another Stop arms that one instead.
+ * `keyOf` names the drawn element from its plain key (the Gods pane re-keys its Buttons).
  */
 export function stopControls(
   $: EngineInterface,
   ui: { Button: ElementConstructor<ButtonProps>; Text: ElementConstructor<TextProps> },
   armed: string,
   title: string,
+  keyOf: (key: string) => string = key => key,
 ) {
   const { Button, Text } = ui
   const stopButton = (key: string, label: string, run: () => Promise<unknown>) => (
     <Button
-      key={`stop:${key}`}
+      key={keyOf(`stop:${key}`)}
       plain
       onPress={async () => {
         let fire = false

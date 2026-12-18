@@ -30,6 +30,7 @@ const hallOpen = atom({ plugin: 'eyes-of-horus', key: 'hallOpen' } as const, cor
 const turnSeq = atom({ plugin: 'eyes-of-horus', key: 'turnSeq' } as const, core.turnSeq.initial)
 const turnId = atom({ plugin: 'eyes-of-horus', key: 'turnId' } as const, core.turnId.initial)
 const armedStop = atom({ plugin: 'eyes-of-horus', key: 'armedStop' } as const, core.armedStop.initial)
+const panePresses = atom({ plugin: 'eyes-of-horus', key: 'panePresses' } as const, core.panePresses.initial)
 
 export const PANE_TITLE = 'The Field of Reeds (Aaru)'
 export const GODS_LABEL = 'Gods'
@@ -561,6 +562,14 @@ export const registerPane = (on: On) => {
     return next(e)
   })
 
+  // While a Button holds the focus, the desktop pulls every scroll of the pane back. So a press there re-keys the
+  // Buttons (keyOf below): the pressed one is gone from the next drawing, and the focus goes to the pane itself.
+  on('ui.press', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
+    const r = await next(e)
+    if (e.surface === 'desktop') await update($, panePresses, n => n + 1)
+    return r
+  })
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     if (e.surface !== 'terminal' && e.surface !== 'desktop') return next(e)
     const ui = $.ui.resolve(e)
@@ -582,8 +591,9 @@ export const registerPane = (on: On) => {
       read($, turnSeq),
       read($, turnId),
       read($, armedStop),
+      read($, panePresses),
     ])
-    const [list, flow, log, use, folded, moving, ph, phSince, filter, marks, seq, tid, armed] = state
+    const [list, flow, log, use, folded, moving, ph, phSince, filter, marks, seq, tid, armed, presses] = state
     setMotion(moving) // before any drawing is built
     const { scroll, ...props } = e.props
     // The clocks in a kept tree tick by themselves, but for the session clock's hour figure (clockGroups).
@@ -593,6 +603,7 @@ export const registerPane = (on: On) => {
       drawn[e.surface] = { ...last, ...scroll }
       return last.tree
     }
+    const keyOf = (key: string) => (e.surface === 'desktop' && presses > 0 ? `${key}~${presses}` : key)
     const cards = buildCards(list, flow, now)
     const godCards = cards.filter(c => c.tier !== undefined)
     const slaveCards = cards.filter(c => c.tier === undefined)
@@ -601,7 +612,7 @@ export const registerPane = (on: On) => {
     const fold = (k: 'session' | 'agents' | 'running' | 'finished') => update($, paneCollapsed, p => ({ ...p, [k]: !p[k] }))
     // A folded group keeps its head and count and hides its cards.
     const groupToggle = (k: 'running' | 'finished', text: string) => (
-      <Button key={`${k}-toggle`} plain dimColor onPress={() => fold(k)}>
+      <Button key={keyOf(`${k}-toggle`)} plain dimColor onPress={() => fold(k)}>
         {text}
       </Button>
     )
@@ -609,7 +620,7 @@ export const registerPane = (on: On) => {
     // ↗ (and an Activity agent row) focuses the agent's chamber and opens the Temple (stop.tsx openChamber).
     const open = (agentId: string) => openChamber($, agentId)
     const agentsToggle = (
-      <Button key="agents-toggle" plain dimColor onPress={() => fold('agents')}>
+      <Button key={keyOf('agents-toggle')} plain dimColor onPress={() => fold('agents')}>
         {folded.agents ? 'Expand' : 'Collapse'}
       </Button>
     )
@@ -652,7 +663,7 @@ export const registerPane = (on: On) => {
             {agentId !== undefined && (
               <Box position="absolute" top={0} right={0}>
                 {/* No `label`: a desktop draws a Button's label as its text, so the ↗ alone is drawn and names it. */}
-                <Button key={`agent:${agentId}`} plain onPress={open(agentId)}>
+                <Button key={keyOf(`agent:${agentId}`)} plain onPress={open(agentId)}>
                   <Text color={T.gold}>↗</Text>
                 </Button>
               </Box>
@@ -726,7 +737,7 @@ export const registerPane = (on: On) => {
               {agentId === undefined ? (
                 label
               ) : (
-                <Button key={`agent:${agentId}`} plain onPress={open(agentId)}>
+                <Button key={keyOf(`agent:${agentId}`)} plain onPress={open(agentId)}>
                   {label}
                 </Button>
               )}
@@ -813,7 +824,7 @@ export const registerPane = (on: On) => {
       return tier === undefined ? SLAVE_COLOR : tierColorOf(tier)
     }
     // Two-step Stop Buttons (stop.tsx): a first press arms the Button (it reads Sure?), a second runs the stop.
-    const { stopButton, stopAgent } = stopControls($, ui, armed, PANE_TITLE)
+    const { stopButton, stopAgent } = stopControls($, ui, armed, PANE_TITLE, keyOf)
     // Rejects when `tid` is no longer the running turn's (it ended between the draw and the press).
     const stopTurn = () => $.turn.abort({ turnId: tid }).catch(() => $.ui.toast(`${PANE_TITLE}: that turn is no longer running`))
     const canStopTurn = ph !== 'idle' && tid !== ''
@@ -860,11 +871,11 @@ export const registerPane = (on: On) => {
         {HALL_FILTERS.flatMap((f, i) => [
           ...(i > 0 ? [<Text key={`sep:${f}`} mono>{'  '}</Text>] : []),
           desk ? (
-            <Button key={`filter:${f}`} plain dimColor={f !== filter} onPress={() => setFilter(f)}>
+            <Button key={keyOf(`filter:${f}`)} plain dimColor={f !== filter} onPress={() => setFilter(f)}>
               {f === filter ? `[${FILTER_LABEL[f]}]` : FILTER_LABEL[f]}
             </Button>
           ) : (
-            <Button key={`filter:${f}`} plain onPress={() => setFilter(f)}>
+            <Button key={keyOf(`filter:${f}`)} plain onPress={() => setFilter(f)}>
               <Text color={f === filter ? T.gold : T.dim} bold={f === filter}>
                 {f === filter ? `[${FILTER_LABEL[f]}]` : FILTER_LABEL[f]}
               </Text>
@@ -886,11 +897,11 @@ export const registerPane = (on: On) => {
         <Box key={`head:${hd.turn}`} flexDirection="row" width={W}>
           <Box flexGrow={1} flexDirection="row">
             {desk ? (
-              <Button key={`turn:${hd.turn}`} plain onPress={toggle}>
+              <Button key={keyOf(`turn:${hd.turn}`)} plain onPress={toggle}>
                 {arrow}
               </Button>
             ) : (
-              <Button key={`turn:${hd.turn}`} plain onPress={toggle}>
+              <Button key={keyOf(`turn:${hd.turn}`)} plain onPress={toggle}>
                 <Text color={T.text}>{`${arrow} `}</Text>
                 {mark}
                 <Text color={T.text}>{title}</Text>
@@ -935,13 +946,13 @@ export const registerPane = (on: On) => {
             ) : desk ? (
               <Text mono color={T.text}>{words(room - 2)}</Text>
             ) : (
-              <Button key={`hall-agent:${key}`} plain onPress={open(x.agentId)}>
+              <Button key={keyOf(`hall-agent:${key}`)} plain onPress={open(x.agentId)}>
                 <Text color={T.text}>{words(room)}</Text>
               </Button>
             )}
             {desk && x.agentId !== undefined ? (
               <Box marginLeft={1}>
-                <Button key={`hall-agent:${key}`} plain onPress={open(x.agentId)}>
+                <Button key={keyOf(`hall-agent:${key}`)} plain onPress={open(x.agentId)}>
                   ↗
                 </Button>
               </Box>
@@ -972,13 +983,13 @@ export const registerPane = (on: On) => {
         <Box flexDirection="column" width={W}>
           {desk ? (
             <Box flexDirection="row">
-              <Button key="session-toggle" plain onPress={() => fold('session')}>
+              <Button key={keyOf('session-toggle')} plain onPress={() => fold('session')}>
                 {folded.session ? '▸' : '▾'}
               </Button>
               <Text mono bold color={T.gold}>{` ${HALL_LABEL}`}</Text>
             </Box>
           ) : (
-            <Button key="session-toggle" plain onPress={() => fold('session')}>
+            <Button key={keyOf('session-toggle')} plain onPress={() => fold('session')}>
               <Text bold color={T.gold}>
                 {folded.session ? '▸' : '▾'} {HALL_LABEL}
               </Text>

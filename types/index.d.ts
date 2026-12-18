@@ -121,6 +121,7 @@ declare module 'claude-code' {
       hallOpen: Shaped<number[]>
       /** Written by the pane and the Temple (core resets it on /clear): the Stop Button awaiting its confirming press ('turn', `agent:<agentId>`), '' none. */
       armedStop: string
+      panePresses: number
       /** Written by the pane (a card's ↗ or an Activity agent row), the Temple, and core on /clear: the agent id whose chamber the Temple focuses, '' for the overview. */
       chamber: string
     }

@@ -28,6 +28,7 @@ import {
   wrapCells,
   wrapLines,
 } from '../hooks/temple'
+import { plainKeys } from './mount'
 
 const fits = (a: number, b: number) => expect(a).toBeLessThan(b + 0.001)
 // The Temple's desktop width for 30..120 body columns (every third), as the render computes it.
@@ -644,7 +645,7 @@ test('↗ on a Gods card focuses that agent and opens the Temple; a refused open
     opened.length = 0
     focus.length = 0
     placed = true
-    let ui = await $.ui.mount({ ...GODS, surface })
+    let ui = await plainKeys($.ui.mount({ ...GODS, surface }))
     await ui.press({ key: 'agent:a1' })
     await ui.unmount()
     expect(focus).toEqual(['a1'])
@@ -656,7 +657,7 @@ test('↗ on a Gods card focuses that agent and opens the Temple; a refused open
     await ui.unmount()
     // A finished agent's card focuses it too; an open that is not placed says why.
     placed = false
-    ui = await $.ui.mount({ ...GODS, surface })
+    ui = await plainKeys($.ui.mount({ ...GODS, surface }))
     await ui.press({ key: 'agent:a2' })
     await ui.unmount()
     expect(focus).toEqual(['a1', 'a2'])

@@ -30,7 +30,10 @@ import {
 } from '../hooks/temple'
 import { plainKeys } from './mount'
 
-const fits = (a: number, b: number) => expect(a).toBeLessThan(b + 0.001)
+// `expect` only on a miss: the layout tests make so many of these checks that calling it each time ran past the 5 s limit.
+const fits = (a: number, b: number) => {
+  if (!(a < b + 0.001)) expect(a).toBeLessThan(b + 0.001)
+}
 // The Temple's desktop width for 30..120 body columns (every third), as the render computes it.
 const WIDTHS = [...new Set(Array.from({ length: 31 }, (_, i) => svgWidth(30 + i * 3)))]
 

@@ -11,8 +11,6 @@ import {
   barFill,
   buildCards,
   registerPane,
-  reveal,
-  REVEAL_MS,
   roster,
   cardLayout,
   clockSvg,
@@ -149,7 +147,7 @@ test('the running clock ticks inside the Svg: digit columns delayed by the elaps
   expect(later.w).toBeGreaterThan(clockSvg(100, 20, 12, { ...run(0), status: 'done' }).w)
   expect(clockSvg(100, 20, 12, { ...run(0), status: 'failed' }).svg).toContain('>—<')
   // No dot grid behind the drawings.
-  expect(rowSvg(240, 'Running · 1', 40)).not.toContain('<pattern')
+  expect(rowSvg(240, 'Running · 1')).not.toContain('<pattern')
 })
 
 test('header: the Time value starts at its tile edge in both formats, ticking or still', async () => {
@@ -347,21 +345,6 @@ const titleOf = async (ui: Finder, surface: string) =>
   surface === 'desktop'
     ? `${(await ui.find({ key: 'session-toggle' }))?.text}${(await ui.find({ type: 'Text', text: / Activity$/ }))?.text}`
     : (await ui.find({ key: 'session-toggle' }))?.text
-
-// The kit answers no `$.ui.scroll`, so the request is checked on a stand-in; the arrows' presses are in the fold tests below.
-test('a pressed log line is brought back after the redraw, and a refused scroll is dropped', async () => {
-  const timers: [number, () => unknown][] = []
-  const asked: unknown[] = []
-  const scroll = (args: unknown) => {
-    asked.push(args)
-    return Promise.reject(new Error('refused'))
-  }
-  reveal({ clock: { after: (ms: number, f: () => unknown) => timers.push([ms, f]) }, ui: { scroll } } as unknown as EngineInterface, 'turn:1', 'nearest')
-  expect(asked).toEqual([]) // not before the pane is drawn anew
-  expect(timers.map(([ms]) => ms)).toEqual([REVEAL_MS])
-  await timers[0]![1]()
-  expect(asked).toEqual([{ in: 'horus', to: { key: 'turn:1' }, block: 'nearest' }])
-})
 
 test('Activity and Gods fold and unfold', async ($, on) => {
   seed(on, SEEDED)

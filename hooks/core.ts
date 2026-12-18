@@ -208,13 +208,12 @@ async function log($: $, kind: HorusLogKind, label: string, extra: Partial<Pick<
   const turn = await read($, turnSeq)
   const entry: HorusLogEntry = { id: `${kind}:${turn}:${at}`, at, kind, label, turn, ...extra }
   const agentId = extra.agentId
-  await update($, sessionLog, list =>
-    // A subagent's tools are capped per agent so one busy worker cannot flush the log.
-    // shortcut: counts what the log still holds, so an agent whose entries aged out logs again; keep a counter if that shows.
-    kind === 'tool' && agentId !== undefined && list.filter(l => l.kind === 'tool' && l.agentId === agentId).length >= AGENT_TOOL_CAP
-      ? list
-      : [...list, entry].slice(-LOG_CAP),
-  )
+  await update($, sessionLog, list => {
+    // A subagent keeps its newest tools only, so one busy worker cannot flush the log and its feed stays current.
+    const own = kind === 'tool' && agentId !== undefined ? list.filter(l => l.kind === 'tool' && l.agentId === agentId) : []
+    const kept = own.length >= AGENT_TOOL_CAP ? list.filter(l => l !== own[0]) : list
+    return [...kept, entry].slice(-LOG_CAP)
+  })
 }
 
 // Ends the newest entry with this id; an id no longer (or never) logged changes nothing.
@@ -248,22 +247,32 @@ async function saveAgents($: $, change: (list: HorusAgent[]) => HorusAgent[]) {
   if ((await read($, progress)) !== null) await update($, progress, p => p && withStatus(p, list))
 }
 
-// Adds an agent, or marks a known one running again (a resumed agent or a woken teammate).
+// Adds an agent, or marks a known one (a resumed agent or a woken teammate) and its log entry running again. Their
+// start moves on by the time the agent was away, so their clocks count its work alone.
 async function addAgent($: $, id: string, rawType: string, rawTitle: string) {
   const type = label(rawType) ?? ''
   const title = label(rawTitle) ?? ''
   const at = await $.clock.now()
-  let isNew = false
+  const resumed = (start: number, end: number | undefined) => (end === undefined ? start : start + at - end)
   await saveAgents($, list => {
-    isNew = !list.some(a => a.id === id)
-    if (isNew) return [...list, { id, type, title, status: 'running', startedAt: at }]
+    if (!list.some(a => a.id === id)) return [...list, { id, type, title, status: 'running', startedAt: at }]
     return list.map(a => {
       if (a.id !== id) return a
-      const { endedAt: _, report: __, ...rest } = a
-      return { ...rest, status: 'running' }
+      const { endedAt, report: _, ...rest } = a
+      return { ...rest, status: 'running', startedAt: resumed(a.startedAt, endedAt) }
     })
   })
-  if (isNew) await log($, 'agent', title || type, { id: `agent:${id}`, status: 'running', agentId: id })
+  // Its entry may have aged out of the log: it is logged again, under the name its card has.
+  const card = (await read($, agents)).find(a => a.id === id)
+  let isLogged = false
+  await update($, sessionLog, list => {
+    const i = list.findLastIndex(l => l.id === `agent:${id}`)
+    isLogged = i >= 0
+    if (!isLogged || list[i]!.status === 'running') return list
+    const { endedAt, ...rest } = list[i]!
+    return list.with(i, { ...rest, status: 'running', at: resumed(rest.at, endedAt) })
+  })
+  if (!isLogged) await log($, 'agent', card?.title || card?.type || type, { id: `agent:${id}`, status: 'running', agentId: id })
 }
 
 /** Percent of the context in use: of the compaction window when that is the smaller one, as compaction comes first there. */

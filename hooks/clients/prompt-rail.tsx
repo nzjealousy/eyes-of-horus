@@ -9,7 +9,8 @@ export type RailProps = { mode: string; tailAgeMs: number }
 type Pt = [number, number]
 /** Ring buffer of the trace, one amplitude (-1 down .. 1 up) per braille dot column. */
 export type Trace = { x: number; ph: number; n: number; strong: boolean; a: number[]; k: number[] }
-type RailState = Trace & { t: number; mode: string; end: number }
+// `end`: the frame the last turn ended at; `seen`: the `tailAgeMs` it was read from.
+type RailState = Trace & { t: number; mode: string; end: number; seen: number }
 
 const FRAME = 60
 const SPEED = 2 // dot columns written per frame: one cell
@@ -135,7 +136,7 @@ const PromptRail: ClientModule<RailProps, RailState> = (props, surface) => {
   const s = surface.state
   if (s === undefined) {
     const end = props.tailAgeMs >= 0 ? -Math.round(props.tailAgeMs / FRAME) : -1e9
-    surface.setState({ ...initTrace(props.mode, width()), t: 0, mode: props.mode, end })
+    surface.setState({ ...initTrace(props.mode, width()), t: 0, mode: props.mode, end, seen: props.tailAgeMs })
     surface.every(FRAME, () => {
       const cur = surface.state
       if (!cur) return
@@ -146,7 +147,9 @@ const PromptRail: ClientModule<RailProps, RailState> = (props, surface) => {
   } else {
     // A turn that ended under FLASH_MS ago, and not the one already flashed, starts the strong beat.
     const end = s.t - Math.round(props.tailAgeMs / FRAME)
-    const fresh = props.tailAgeMs >= 0 && props.tailAgeMs < FLASH_MS && Math.abs(end - s.end) > FLASH_MS / FRAME
+    // Every frame draws again with the same props: an age already read has not aged, so it is read once.
+    const fresh = props.tailAgeMs !== s.seen && props.tailAgeMs >= 0 && props.tailAgeMs < FLASH_MS && Math.abs(end - s.end) > FLASH_MS / FRAME
+    s.seen = props.tailAgeMs
     if (fresh) surface.setState({ ...s, ...kick(s), mode: props.mode, end })
     else if (s.mode !== props.mode) surface.setState({ ...s, mode: props.mode })
   }

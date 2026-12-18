@@ -196,36 +196,34 @@ export const registerBand = (on: On) => {
     const ph = await read($, phase)
     const tl = await read($, tail)
     const speaking = (await read($, voice)).speaking
-    const now0 = await $.clock.now()
-    const { Client, Box: Column } = $.ui.resolve(e)
+    const now = await $.clock.now()
+    const ui = $.ui.resolve(e)
+    const { Box, Button, Client, Text } = ui
     // The pulse is always drawn: under a survey too, and as the speech wave while anything speaks.
     const pulse = (
       <Client
         key="horus:rail"
         module="./clients/prompt-rail.tsx"
-        props={{ mode: speaking ? 'speaking' : ph, tailAgeMs: tl > 0 ? now0 - tl : -1 }}
+        props={{ mode: speaking ? 'speaking' : ph, tailAgeMs: tl > 0 ? now - tl : -1 }}
         width={e.props.bodyColumns}
         height={2}
       />
     )
     if (e.props.hasSurvey)
       return (
-        <Column flexDirection="column">
+        <Box flexDirection="column">
           {await next(e)}
           {pulse}
-        </Column>
+        </Box>
       )
     const busy = await read($, terminalBusy)
     const p = await read($, progress)
     setMotion(await read($, motion)) // before the bar is drawn
-    const now = await $.clock.now()
     const cols = e.props.bodyColumns
     const dash = dashboardVisible(busy)
     const view = progressView($, p, now)
     const fit = budget(e.props.maxRows, dash, view)
 
-    const ui = $.ui.resolve(e)
-    const { Box, Text, Button } = ui
     // The terminal's table may carry an Svg that draws nothing: test the surface too.
     const Svg = e.surface === 'desktop' && 'Svg' in ui ? ui.Svg : null
     // bodyColumns counts terminal cells, so a desktop's rows are left to flex.

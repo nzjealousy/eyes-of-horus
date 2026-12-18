@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { BURST, NORMAL, SPEECH, STRONG, beatPeriod, braille, dotY, initTrace, kick, railCells, sample, step, voiceAmp } from '../hooks/clients/prompt-rail'
+import Rail, { BURST, NORMAL, SPEECH, STRONG, beatPeriod, braille, dotY, initTrace, kick, railCells, sample, step, voiceAmp } from '../hooks/clients/prompt-rail'
 import { aqua, gold, goldBright, goldDim, orbCore } from '../hooks/theme'
 
 test('trace sampling: flat baseline between bursts, spikes within -1..1', () => {
@@ -92,4 +92,35 @@ test('speech turns the trace into a tall, uneven wave in its own colour', () => 
   const colours = railCells(tr, 'speaking', 80, 2).flat().map(([, c]) => c)
   expect(colours.some(c => c !== gold && c !== goldDim && c !== aqua)).toBe(true)
   expect(SPEECH).toMatch(/^#[0-9a-f]{6}$/)
+})
+
+test('a reply beats strong once, however often its frame is drawn again', () => {
+  type State = { strong: boolean; ph: number }
+  let st: State | undefined
+  let tick = () => {}
+  let kicks = 0
+  const surface = {
+    columns: 90,
+    rows: 2,
+    elements: { Box: 'Box', Text: 'Text' },
+    get state() { return st },
+    setState(x: State) {
+      if (x.strong && x.ph === 0) kicks++
+      st = x
+    },
+    every(_: number, f: () => void) { tick = f },
+  }
+  const run = (mode: string, tailAgeMs: number, frames: number) => {
+    for (let i = 0; i < frames; i++) {
+      ;(Rail as unknown as (p: object, s: object) => unknown)({ mode, tailAgeMs }, surface)
+      tick()
+    }
+  }
+  run('thinking', -1, 50)
+  run('idle', 20, 100)
+  expect(kicks).toBe(1)
+  run('idle', 6020, 50)
+  run('thinking', 9020, 50)
+  run('idle', 20, 100) // the next reply, the same age as the first
+  expect(kicks).toBe(2)
 })

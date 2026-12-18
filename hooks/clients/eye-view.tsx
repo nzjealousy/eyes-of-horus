@@ -426,25 +426,6 @@ export function redraw(m: EyeState, columns: number): boolean {
   return true
 }
 
-/** The rows moved `n` cells right: `n` blanks in front, the same number cut off the end, so every row keeps its width. */
-export function shiftRows(rows: Seg[][], n: number): Seg[][] {
-  if (n <= 0) return rows
-  return rows.map(row => {
-    let cut = n
-    const kept: Seg[] = []
-    for (let k = row.length - 1; k >= 0; k--) {
-      const [text, color] = row[k]!
-      const chars = [...text]
-      if (cut >= chars.length) cut -= chars.length
-      else {
-        kept.unshift([chars.slice(0, chars.length - cut).join(''), color])
-        cut = 0
-      }
-    }
-    return [[' '.repeat(n), bg] as Seg, ...kept]
-  })
-}
-
 /**
  * Rows of runs as Text lines, mono, on black; a row that still overruns is cut, never wrapped. The rows are centred
  * in the frame: on desktop a laid-out cell is wider than a mono glyph, so left-aligned rows left all the slack on the

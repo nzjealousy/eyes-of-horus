@@ -471,14 +471,14 @@ test('a subagent tool call is logged under its agent and leaves the main loop al
   expect(s.sessionLog.at(-1)).toMatchObject({ kind: 'tool', label: 'Bash · Clean', turn: 1, status: 'done', agentId: 'a9' })
 })
 
-test('a subagent logs at most 30 tool calls', { timeoutMs: 60000 }, async ($, on) => {
+test('a subagent keeps its newest 30 tool calls in the log', { timeoutMs: 60000 }, async ($, on) => {
   const { peek } = engine(on)
   for (let i = 0; i < 35; i++) await callTool($, { tool: 'Grep', pattern: `p${i}`, agentId: 'a9' })
   await callTool($, { tool: 'Grep', pattern: 'other', agentId: 'a8' })
   await callTool($, { tool: 'Grep', pattern: 'main' })
   const log = peek().sessionLog
   expect(log.filter(l => l.agentId === 'a9').length).toBe(30)
-  expect(log.filter(l => l.agentId === 'a9').at(-1)?.label).toBe('Grep · p29')
+  expect(log.filter(l => l.agentId === 'a9').map(l => l.label)).toEqual(Array.from({ length: 30 }, (_, i) => `Grep · p${i + 5}`))
   expect(log.slice(-2).map(l => `${l.agentId}:${l.label}`)).toEqual(['a8:Grep · other', 'undefined:Grep · main'])
 })
 
@@ -489,6 +489,27 @@ test('an agent entry ends failed when its turn does not answer', async ($, on) =
   await clock.advance(300)
   await $.turn.complete({ answer: '', durationMs: 9, isAborted: true, turnId: 'tb', agentId: 'b1', reason: 'aborted', usage: USAGE })
   expect(peek().sessionLog.at(-1)).toMatchObject({ id: 'agent:b1', status: 'failed', endedAt: 1300 })
+})
+
+test('a resumed agent runs again in the log too, and its time away is not counted', async ($, on) => {
+  const { clock, peek } = engine(on)
+  const start = (turnId: string) => $.turn.start({ text: 'go', turnId, agentId: 'b1' })
+  const end = (turnId: string) => $.turn.complete({ answer: 'ok', durationMs: 9, isAborted: false, turnId, agentId: 'b1', reason: 'answer', usage: USAGE })
+  await start('x1')
+  await clock.advance(1000)
+  await end('x1')
+  await clock.advance(600_000)
+  await start('x2')
+  const entry = () => peek().sessionLog.filter(l => l.id === 'agent:b1')
+  expect(entry()).toHaveLength(1)
+  expect(entry()[0]?.status).toBe('running')
+  expect(entry()[0]?.endedAt).toBeUndefined()
+  await start('x2') // told twice: nothing moves
+  await clock.advance(1000)
+  await end('x2')
+  expect(entry()[0]!.endedAt! - entry()[0]!.at).toBe(2000)
+  const a = peek().agents[0]!
+  expect([a.status, a.endedAt! - a.startedAt]).toEqual(['done', 2000])
 })
 
 test('turnId follows the main loop only', async ($, on) => {

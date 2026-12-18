@@ -136,9 +136,9 @@ const columns = (W: number, y: number, h: number, color: string) =>
 
 export const TEMPLE_HEAD_H = 28
 /** "The Temple" and what follows it (the counts, or the focused agent's name). */
-export const templeHeadSvg = (W: number, rest: string, gridY = 0) => {
+export const templeHeadSvg = (W: number, rest: string) => {
   const cut = fitText(` · ${rest}`, 12, W - textWidth(TEMPLE_TITLE, 14) - 4)
-  return svgDoc(W, TEMPLE_HEAD_H, gridY, text(0, 19, 14, `<tspan fill="${T.gold}" font-weight="600">${TEMPLE_TITLE}</tspan><tspan class="s" font-size="12">${xml(cut)}</tspan>`))
+  return svgDoc(W, TEMPLE_HEAD_H, text(0, 19, 14, `<tspan fill="${T.gold}" font-weight="600">${TEMPLE_TITLE}</tspan><tspan class="s" font-size="12">${xml(cut)}</tspan>`))
 }
 
 // The hall: a frieze over two columns, and rows of figures, each row standing on its own stone floor.
@@ -182,7 +182,7 @@ export function hallLayout(W: number, widths: readonly number[]) {
   return { cells: out, rows, H: HALL_TOP + rows * HALL_ROW }
 }
 
-export function hallSvg(W: number, members: readonly HallCell[], gridY = 0) {
+export function hallSvg(W: number, members: readonly HallCell[]) {
   const L = hallLayout(W, members.map(m => (m.state === 'idle' ? HALL_CELL : HALL_WIDE)))
   const frieze =
     `<defs><pattern id="fr" width="24" height="${FRIEZE_H}" patternUnits="userSpaceOnUse">` +
@@ -204,7 +204,7 @@ export function hallSvg(W: number, members: readonly HallCell[], gridY = 0) {
     return figure + hallName(m.name, c.w - 6).map((s, k) => (s ? text(mid, nameY + k * 11, 10, xml(s), ` text-anchor="middle"${fill}`) : '')).join('')
   })
   const empty = members.length === 0 ? text(W / 2, HALL_TOP + 30, 11, 'The hall stands empty: everyone is at work.', ' class="s" text-anchor="middle"') : ''
-  return { svg: svgDoc(W, L.H, gridY, CSS + frieze + wall + columns(W, FRIEZE_H, L.H - FRIEZE_H, T.goldDim) + floors + figures.join('') + empty), h: L.H }
+  return { svg: svgDoc(W, L.H, CSS + frieze + wall + columns(W, FRIEZE_H, L.H - FRIEZE_H, T.goldDim) + floors + figures.join('') + empty), h: L.H }
 }
 
 // A chamber: a title strip (the ↗ Button lies over its right `corner`), then a framed room. Its upper register holds
@@ -288,7 +288,7 @@ const brazier = (cx: number, groundY: number, k: number) =>
   `<path class="fl" d="M0 -18C-6 -23 -3 -29 0 -35C3 -29 6 -23 0 -18Z" fill="${T.warn}"/>` +
   `<path class="fl" style="animation-delay:-.25s" d="M0 -18C-3 -21 -1.5 -25 0 -28C1.5 -25 3 -21 0 -18Z" fill="${T.goldBright}"/></g>`
 
-export function roomSvg(W: number, room: Room, feed: Feed, scale = CH_SCALE, corner = OPEN_W, gridY = 0) {
+export function roomSvg(W: number, room: Room, feed: Feed, scale = CH_SCALE, corner = OPEN_W) {
   const color = accentOf(room.tier)
   const L = roomLayout(W, room, feed, scale, corner)
   const k = scale / CH_SCALE
@@ -347,7 +347,7 @@ export function roomSvg(W: number, room: Room, feed: Feed, scale = CH_SCALE, cor
   // A chamber that just opened fades in; the negative delay keeps a redraw from replaying it.
   const isNew = room.status === 'running' && room.ms < 600
   const drawn = isNew ? `<g class="arr" style="animation:eoh-in .6s ease-out ${-r1(room.ms / 1000)}s both">${body}</g>` : body
-  return { svg: svgDoc(W, L.H, gridY, CSS + drawn), h: L.H, report: L.report.join(' ') }
+  return { svg: svgDoc(W, L.H, CSS + drawn), h: L.H, report: L.report.join(' ') }
 }
 
 // --- terminal: bordered text rooms, measured and cut in terminal cells.
@@ -630,7 +630,7 @@ export const registerTemple = (on: On) => {
           </Box>
         )
       }
-      const drawn = roomSvg(SW, room, feed, scale, 0, TEMPLE_HEAD_H)
+      const drawn = roomSvg(SW, room, feed, scale, 0)
       const doing = feed.items.filter(i => i.running).map(i => i.label)
       return (
         <Box flexDirection="column" width={W}>
@@ -684,10 +684,7 @@ export const registerTemple = (on: On) => {
 
     // --- overview, desktop: a stack of Svgs of known height. A chamber's ↗ Button sits at offset
     // 0 in the top-right corner its drawing keeps clear, in a Box hugging the drawing (as the Gods cards' does).
-    let y = 0
-    const at = (h: number) => (y += h) - h
     const head = header(counts)
-    at(TEMPLE_HEAD_H)
     const hallCells: HallCell[] = [
       ...model.hall.celebrating.slice(0, HALL_CELEBRANTS).map(c => ({
         key: c.key,
@@ -698,18 +695,15 @@ export const registerTemple = (on: On) => {
       })),
       ...model.hall.idle.map(m => ({ key: m.key, name: m.name, color: m.color, state: 'idle' as const, seed: members.indexOf(m) + 1 })),
     ]
-    // Each drawing takes its grid offset as it is built, so the nodes are built in the order they are drawn.
     const hallNode = () => {
-      const hall = hallSvg(SW, hallCells, y)
-      at(hall.h)
+      const hall = hallSvg(SW, hallCells)
       return <Svg key="hall" source={hall.svg} alt={hallAlt} width={SW} height={hall.h} />
     }
     const hallAlt = `${HALL_LABEL}: ${hallCells.map(c => `${c.name} ${c.state === 'idle' ? 'idle' : c.state === 'done' ? 'celebrating' : 'failed'}`).join(', ') || 'empty'}`
     const CW = Math.min(SW, CH_MAX_W)
     const chamberNode = (r: Room) => {
       const feed = agentFeed(log, r.id, 5)
-      const drawn = roomSvg(CW, r, feed, CH_SCALE, OPEN_W, y)
-      at(drawn.h)
+      const drawn = roomSvg(CW, r, feed, CH_SCALE, OPEN_W)
       const doing = feed.items.filter(i => i.running).map(i => i.label)
       return (
         <Box key={`room:${r.id}`} flexDirection="column" alignSelf="flex-start">
@@ -728,7 +722,7 @@ export const registerTemple = (on: On) => {
         </Box>
       )
     }
-    const label = (key: string, s: string) => <Svg key={key} source={rowSvg(SW, s, at(ROW_H))} alt={s} width={SW} height={ROW_H} />
+    const label = (key: string, s: string) => <Svg key={key} source={rowSvg(SW, s)} alt={s} width={SW} height={ROW_H} />
     const chamberNodes = () => [
       rooms.length > 0 ? label('h-chambers', `Chambers · ${working}`) : null,
       ...rooms.map(chamberNode),

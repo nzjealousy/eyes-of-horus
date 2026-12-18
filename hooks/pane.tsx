@@ -191,8 +191,7 @@ export const fitText = (s: string, size: number, maxW: number) => {
 const CSS =
   `<style>.t{fill:${T.text}}.s{fill:${T.dim}}.k{fill:${T.panelHi}}.ln{stroke:${T.panelHi}}` +
   '.live{animation:eoh-live 1.6s ease-in-out infinite}@keyframes eoh-live{50%{opacity:.3}}</style>'
-// gridY (the drawing's offset down the section) phased the old dot grid; it is unused now and kept so callers stay as they are.
-export const svgDoc = (W: number, H: number, _gridY: number, body: string) =>
+export const svgDoc = (W: number, H: number, body: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" class="eoh-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${CSS}${motionCss('eoh-svg')}${body}</svg>`
 export const text = (x: number, y: number, size: number, body: string, attrs = '') =>
   `<text x="${x}" y="${y}" font-family="${FONT}" font-size="${size}"${attrs}>${body}</text>`
@@ -356,13 +355,12 @@ export const cardLayout = (W: number, c: Card) => {
 const twoParts = (x: number, y: number, who: string, color: string, meta: string, opacity = '') =>
   text(x, y, 11, `<tspan fill="${color}"${opacity}>${xml(who)}</tspan>${meta ? `<tspan class="s" dx="${SEP}">${xml(meta)}</tspan>` : ''}`)
 
-export const agentSvg = (W: number, c: Card, gridY = 0) => {
+export const agentSvg = (W: number, c: Card) => {
   const color = accentOf(c)
   const L = cardLayout(W, c)
   return svgDoc(
     W,
     CARD_H,
-    gridY,
     godSvg(spriteOf(c), 4, 7, 1.75, c.status === 'running', c.status !== 'running') +
       text(X0, 20, 13, xml(L.title), ' class="t" font-weight="600"') +
       L.clock.svg +
@@ -382,12 +380,11 @@ export const plannedLayout = (W: number, c: Card) => {
   const meta = [c.tier === undefined ? '' : modelOf(c.tier), 'planned'].filter(Boolean).join(' · ')
   return { lineW, title: fitText(c.title, 13, W - 26 - X0), who, meta: fitText(meta, 11, lineW - textWidth(who, 11) - SEP) }
 }
-export const plannedSvg = (W: number, c: Card, gridY = 0) => {
+export const plannedSvg = (W: number, c: Card) => {
   const L = plannedLayout(W, c)
   return svgDoc(
     W,
     PLAN_H,
-    gridY,
     `<g opacity="0.5">${godSvg(spriteOf(c), 10, 3, 1.25, false)}</g>` +
       text(X0, 18, 13, xml(L.title), ' class="s" font-weight="600"') +
       twoParts(X0, 34, L.who, tierColorOf(c.tier), L.meta, ' opacity="0.7"') +
@@ -414,7 +411,7 @@ export const headerLayout = (W: number, title: string, use: HorusUsage) => {
   const rest = title ? fitText(` · ${title}`, 14, W - TOGGLE_W - 8 - textWidth(GODS_LABEL, 14)) : ''
   return { tw, values, rest }
 }
-export const headerSvg = (W: number, title: string, use: HorusUsage, now: number, gridY = 0, folded = false, summary = '') => {
+export const headerSvg = (W: number, title: string, use: HorusUsage, now: number, folded = false, summary = '') => {
   const L = headerLayout(W, title, use)
   const ms = sessionMs(use, now)
   const ticking = { status: 'running' as const, ms }
@@ -422,7 +419,7 @@ export const headerSvg = (W: number, title: string, use: HorusUsage, now: number
   if (folded) {
     const clock = clockSvg(W - 4, 37, 12, ticking, T.goldBright)
     const line = fitText(summary, 12, W - 4 - clock.w - 10)
-    return svgDoc(W, HEAD_FOLD_H, gridY, head + text(0, 37, 12, xml(line), ' class="s"') + clock.svg)
+    return svgDoc(W, HEAD_FOLD_H, head + text(0, 37, 12, xml(line), ' class="s"') + clock.svg)
   }
   const tile = (i: number, k: string, value: string) => {
     const x = Math.round(i * (L.tw + 6))
@@ -438,7 +435,6 @@ export const headerSvg = (W: number, title: string, use: HorusUsage, now: number
   return svgDoc(
     W,
     HEAD_H,
-    gridY,
     head + tile(0, 'Cost', valueAt(0, L.values[0] ?? '')) + tile(1, 'Tokens', valueAt(1, L.values[1] ?? '')) + tile(2, 'Time', time),
   )
 }
@@ -447,11 +443,10 @@ export const headerSvg = (W: number, title: string, use: HorusUsage, now: number
  * A one-line label row of the section ("Running · 2", "No agents yet."); `isTitle` draws it as a gold section name.
  * `clear` px at the right are kept free for a Button laid over the row (a group's Collapse/Expand).
  */
-export const rowSvg = (W: number, label: string, gridY = 0, isTitle = false, clear = 0) =>
+export const rowSvg = (W: number, label: string, isTitle = false, clear = 0) =>
   svgDoc(
     W,
     ROW_H,
-    gridY,
     isTitle
       ? text(0, 17, 14, xml(fitText(label, 14, W - clear)), ` fill="${T.gold}" font-weight="600"`)
       : text(0, 16, 12, xml(fitText(label, 12, W - clear)), ' class="s"'),
@@ -483,7 +478,7 @@ export function roster(list: readonly HorusAgent[]): { gods: Member[]; slaves: M
 }
 
 /** A strip of sprites, wrapping onto more rows when narrow; `small` (the folded view) drops the names. */
-export function rosterSvg(W: number, members: readonly Member[], gridY = 0, small = false) {
+export function rosterSvg(W: number, members: readonly Member[], small = false) {
   const scale = small ? 1 : 1.25
   const cellW = small ? 30 : 60
   const rowH = small ? GOD_H * scale + 4 : GOD_H * scale + 20
@@ -497,7 +492,7 @@ export function rosterSvg(W: number, members: readonly Member[], gridY = 0, smal
     const name = xml(fitText(m.name, 10, cellW - 4))
     return sprite + text(r1(cx + cellW / 2), cy + GOD_H * scale + 14, 10, name, ` text-anchor="middle" fill="${m.isRunning ? m.color : T.dim}"`)
   })
-  return { svg: svgDoc(W, h, gridY, body.join('')), h }
+  return { svg: svgDoc(W, h, body.join('')), h }
 }
 
 // A desktop row is taken as ~20 px tall: the desktop Now line is drawn exactly one such row tall.
@@ -534,13 +529,6 @@ type Drawn = { from: string; offset: number; bodyRows: number; tree: RenderEleme
 // shortcut: module state, lost on a hot reload (the next draw is fresh), and one per surface: two desktop windows on one
 // session would share it.
 const drawn: { terminal?: Drawn; desktop?: Drawn } = {}
-
-// A fold makes the pane shorter or longer, and the app may lose the person's place over it: the line they pressed is brought
-// back once the pane is drawn anew. Work started in a press ends with it, so a timer does it; a refused scroll is fine.
-// shortcut: a fixed wait, over the engine's ten redraws a second; a slower redraw leaves the pane where it is.
-export const REVEAL_MS = 250
-export const reveal = ($: EngineInterface, key: string, block: 'start' | 'nearest') =>
-  $.clock.after(REVEAL_MS, () => $.ui.scroll({ in: PANE, to: { key }, block }).catch(() => undefined))
 
 export const registerPane = (on: On) => {
   // core.ts holds the module's one unmatched session.start (validate refuses a second), so this hook is
@@ -611,11 +599,6 @@ export const registerPane = (on: On) => {
     const { gods, slaves } = roster(list)
     const summary = summaryLine(cards, use)
     const fold = (k: 'session' | 'agents' | 'running' | 'finished') => update($, paneCollapsed, p => ({ ...p, [k]: !p[k] }))
-    // Unfolded, the log starts at the pane's top; folded, its title only has to be in view.
-    const foldLog = async () => {
-      await fold('session')
-      reveal($, 'session-toggle', folded.session ? 'start' : 'nearest')
-    }
     // A folded group keeps its head and count and hides its cards.
     const groupToggle = (k: 'running' | 'finished', text: string) => (
       <Button key={`${k}-toggle`} plain dimColor onPress={() => fold(k)}>
@@ -638,13 +621,11 @@ export const registerPane = (on: On) => {
       if (e.surface !== 'desktop' || !('Svg' in ui)) return undefined
       const { Svg } = ui
       const SW = svgWidth(W)
-      let y = 0 // each drawing's offset down the section
-      const at = (h: number) => (y += h) - h
       const headH = folded.agents ? HEAD_FOLD_H : HEAD_H
       const header = (
         <Box key="agents-head" flexDirection="column" alignSelf="flex-start">
           <Svg
-            source={headerSvg(SW, flow?.title ?? '', use, now, at(headH), folded.agents, summary)}
+            source={headerSvg(SW, flow?.title ?? '', use, now, folded.agents, summary)}
             alt={`${GODS_LABEL}: ${fmtCost(use.costUsd)}, ${fmtTokens(use.tokensTotal)} tokens, ${fmtElapsed(sessionMs(use, now))}`}
             width={SW}
             height={headH}
@@ -655,11 +636,10 @@ export const registerPane = (on: On) => {
         </Box>
       )
       const head = (key: string, s: string, isTitle = false) => (
-        <Svg key={key} source={rowSvg(SW, s, at(ROW_H), isTitle)} alt={s} width={SW} height={ROW_H} />
+        <Svg key={key} source={rowSvg(SW, s, isTitle)} alt={s} width={SW} height={ROW_H} />
       )
       const strip = (key: string, members: readonly Member[], small = false) => {
-        const r = rosterSvg(SW, members, y, small)
-        at(r.h)
+        const r = rosterSvg(SW, members, small)
         const alt = members.map(m => `${m.name} ${m.isRunning ? 'running' : 'waiting'}`).join(', ')
         return <Svg key={key} source={r.svg} alt={alt} width={SW} height={r.h} />
       }
@@ -668,7 +648,7 @@ export const registerPane = (on: On) => {
         const state = c.status === 'running' ? 'running' : c.status === 'done' ? 'finished' : 'failed'
         return (
           <Box key={`card:${c.key}`} flexDirection="column" alignSelf="flex-start">
-            <Svg source={agentSvg(SW, c, at(CARD_H))} alt={`${c.title || c.type}: ${whoOf(c)}, ${state}, ${elapsedLabel(c)}`} width={SW} height={CARD_H} />
+            <Svg source={agentSvg(SW, c)} alt={`${c.title || c.type}: ${whoOf(c)}, ${state}, ${elapsedLabel(c)}`} width={SW} height={CARD_H} />
             {agentId !== undefined && (
               <Box position="absolute" top={0} right={0}>
                 {/* No `label`: a desktop draws a Button's label as its text, so the ↗ alone is drawn and names it. */}
@@ -681,12 +661,12 @@ export const registerPane = (on: On) => {
         )
       }
       const planned = (c: Card) => (
-        <Svg key={`plan:${c.key}`} source={plannedSvg(SW, c, at(PLAN_H))} alt={`${c.title}: ${whoOf(c)}, planned`} width={SW} height={PLAN_H} />
+        <Svg key={`plan:${c.key}`} source={plannedSvg(SW, c)} alt={`${c.title}: ${whoOf(c)}, planned`} width={SW} height={PLAN_H} />
       )
       // A group head with its Collapse/Expand Button over the corner the row keeps clear (as the header's).
       const groupHead = (key: string, k: 'running' | 'finished', s: string) => (
         <Box key={key} flexDirection="column" alignSelf="flex-start">
-          <Svg source={rowSvg(SW, s, at(ROW_H), false, TOGGLE_W)} alt={s} width={SW} height={ROW_H} />
+          <Svg source={rowSvg(SW, s, false, TOGGLE_W)} alt={s} width={SW} height={ROW_H} />
           <Box position="absolute" top={0} right={0}>
             {groupToggle(k, folded[k] ? 'Expand' : 'Collapse')}
           </Box>
@@ -897,10 +877,7 @@ export const registerPane = (on: On) => {
     const newest = lines[0]?.kind === 'head' ? lines[0].turn : -1
     const headNode = (hd: HallHead) => {
       const dur = fmtSpan(hd.ms)
-      const toggle = async () => {
-        await update($, hallOpen, m => toggleTurn(m, hd.turn, newest))
-        reveal($, `turn:${hd.turn}`, 'nearest')
-      }
+      const toggle = () => update($, hallOpen, m => toggleTurn(m, hd.turn, newest))
       const arrow = hd.open ? '▾' : '▸'
       const mark = <Text mono color={hd.mark && STATUS_COLOR[hd.mark]}>{`${desk ? ' ' : ''}${hd.mark ? GLYPH[hd.mark] : ' '} `}</Text>
       const room = W - dur.length - (desk ? 7 : 5)
@@ -995,13 +972,13 @@ export const registerPane = (on: On) => {
         <Box flexDirection="column" width={W}>
           {desk ? (
             <Box flexDirection="row">
-              <Button key="session-toggle" plain onPress={foldLog}>
+              <Button key="session-toggle" plain onPress={() => fold('session')}>
                 {folded.session ? '▸' : '▾'}
               </Button>
               <Text mono bold color={T.gold}>{` ${HALL_LABEL}`}</Text>
             </Box>
           ) : (
-            <Button key="session-toggle" plain onPress={foldLog}>
+            <Button key="session-toggle" plain onPress={() => fold('session')}>
               <Text bold color={T.gold}>
                 {folded.session ? '▸' : '▾'} {HALL_LABEL}
               </Text>

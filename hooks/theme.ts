@@ -1,6 +1,5 @@
 // Raw hex only: theme keys are refused where a raw colour is required.
-// Gold and obsidian black, with purple and aqua accents. The older names (lapis, cyan, violet) keep
-// their meaning of "primary accent / secondary accent" so existing imports stay valid.
+// Gold and obsidian black, with purple and aqua accents.
 export const bg = '#07070b'
 export const panel = '#0f0f16'
 export const panelHi = '#17171f'
@@ -18,10 +17,6 @@ export const warn = '#f0a24b'
 export const err = '#e5586b'
 export const text = '#ece6d6'
 export const dim = '#8a84a0'
-// Legacy aliases.
-export const lapis = purple
-export const lapisDim = purpleDim
-export const cyan = aqua
 
 // Agent tier -> colour; unknown tiers fall back to `dim` at the call site.
 export const tierColor: Record<string, string> = {

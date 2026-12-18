@@ -3,7 +3,7 @@ import type { Engine } from 'claude-code/testing'
 import { expect, mock, test } from 'claude-code/testing'
 
 import {
-  advance, BLANK, BLINK, eyeCell, eyeCells, fit, FRAME, frame, GAP_TOP, GAZES, gazeToward, H, init, lids, look, MARGIN, leftOf, merge, MAX_SLACK, MAX_W, MIN_H, openness, PAD_BOTTOM, PAD_TOP, pads, point, shiftRows,
+  advance, BLANK, BLINK, eyeCell, eyeCells, fit, FRAME, frame, GAP_TOP, GAZES, gazeToward, H, init, lids, look, MARGIN, leftOf, merge, MAX_SLACK, MAX_W, MIN_H, openness, PAD_BOTTOM, PAD_TOP, pads, point,
   pointIn, RAMP, redraw, RELEASE_MS, type Seg, shade, SKIN_BG, STRETCH_X, usable, W,
 } from '../hooks/clients/eye-view'
 import { diagnose, endsReply, eyeWidth, HIDE_MS, rowId, show, sizeLine, speakable } from '../hooks/eye'
@@ -712,12 +712,7 @@ test('desktop: a turn that ends without an answer leaves the eye under its last 
   expect(await c.at()).toEqual(['Halfway.'])
 })
 
-test('shiftRows moves every row right by n cells and keeps its width; the pointer is read against the shifted drawing', () => {
-  const rows: [string, string][][] = [[['abc', 'x'], ['de', 'y']], [['fghij', 'z']]]
-  expect(shiftRows(rows, 0)).toBe(rows)
-  const out = shiftRows(rows, 2)
-  expect(out.map(r => r.map(([t]) => t).join(''))).toEqual(['  abc', '  fgh'])
-  for (const r of out) expect(r.map(([t]) => [...t].length).reduce((a, b) => a + b, 0)).toBe(5)
+test('the pointer is read against the shifted drawing', () => {
   const m = init('idle', rnd)
   m.shift = 2
   const [w, h] = fit(80)

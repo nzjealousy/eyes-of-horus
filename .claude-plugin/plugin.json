@@ -1,6 +1,6 @@
 {
   "name": "eyes-of-horus",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "Gold-and-obsidian restyle of Claude Code: an ASCII Eye of Horus and voice orb under replies, a dashboard with a progress and heartbeat bar above the prompt, five god agents with their own progress tools, and a Gods pane of agents and the session log.",
   "author": { "name": "nzjealousy" },
   "license": "MIT",

@@ -2,7 +2,7 @@ type Keyed = { key?: string }
 type Ui = { press(q: Keyed): Promise<unknown>; find(q: Keyed): Promise<unknown>; findAll(q: object): Promise<Keyed[]> }
 const plain = (key: string | undefined) => key?.replace(/~\d+$/, '')
 
-/** A mounted pane, found and pressed by plain key: a press on the desktop Gods pane re-keys its Buttons (pane.tsx `keyOf`). */
+/** A mounted pane, found and pressed by plain key: a press on a desktop pane re-keys its Buttons (pane.tsx `keyOf`). */
 export async function plainKeys<T extends object>(mounted: Promise<T>): Promise<T> {
   const own = await mounted
   const ui = own as unknown as Ui

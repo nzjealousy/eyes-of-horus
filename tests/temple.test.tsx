@@ -234,7 +234,7 @@ const uniqueKeys = async (ui: { findAll: (q: object) => Promise<{ key: string | 
 test('overview with everyone idle: the hall holds every god and worker, no chambers, on both surfaces', async ($, on) => {
   seed(on, {})
   for (const surface of SURFACES) {
-    const ui = await $.ui.mount({ ...TEMPLE, surface })
+    const ui = await plainKeys($.ui.mount({ ...TEMPLE, surface }))
     if (surface === 'desktop') {
       const a = await alts(ui)
       expect(a.map(x => x[0])).toEqual([
@@ -277,7 +277,7 @@ const WORK = {
 test('one working agent: its chamber shows who, bar, clock, tokens and its last actions; it has left the hall', async ($, on) => {
   seed(on, WORK)
   for (const surface of SURFACES) {
-    const ui = await $.ui.mount({ ...TEMPLE, surface })
+    const ui = await plainKeys($.ui.mount({ ...TEMPLE, surface }))
     if (surface === 'desktop') {
       const a = await alts(ui)
       // 40 columns is narrow: the chamber comes above the hall.
@@ -326,7 +326,7 @@ test('one working agent: its chamber shows who, bar, clock, tokens and its last 
 test('two agents of one type get a chamber each, newest first; more than eight working are counted', async ($, on) => {
   seed(on, { agents: [A('e1', 'Explore', { startedAt: 10 }), A('e2', 'Explore', { startedAt: 20 })] })
   for (const surface of SURFACES) {
-    const ui = await $.ui.mount({ ...TEMPLE, surface })
+    const ui = await plainKeys($.ui.mount({ ...TEMPLE, surface }))
     expect((await ui.findAll({ type: 'Button' })).map(b => b.key)).toEqual(['chamber:e2', 'chamber:e1'])
     if (surface === 'desktop') expect((await alts(ui)).filter(a => a[0].includes('Slave · Explore, working')).length).toBe(2)
     else expect((await ui.findAll({ type: 'Text', text: 'no actions yet' })).length).toBe(2)
@@ -357,7 +357,7 @@ test('a CJK and emoji chamber title and feed keep every terminal room row exactl
     sessionLog: [TOOL('t1', 'a1', 'Read · 中文のファイル名がとても長い場合.md 🚀🚀🚀🚀'), TOOL('t2', 'a1', 'Edit · ok')],
   })
   for (const columns of [30, 40, 60]) {
-    const ui = await $.ui.mount({ ...TEMPLE, props: { ...TEMPLE.props, bodyColumns: columns }, surface: 'terminal' })
+    const ui = await plainKeys($.ui.mount({ ...TEMPLE, props: { ...TEMPLE.props, bodyColumns: columns }, surface: 'terminal' }))
     const head = (await ui.find({ key: 'chamber:a1' }))?.text ?? ''
     expect(head.startsWith('𓅃 神殿を建てる 🚀')).toBe(true)
     const border = (await ui.find({ type: 'Text', text: /^ ─*┐$/ }))?.text ?? ''
@@ -371,7 +371,7 @@ test(`at ${NARROW_COLS} columns or fewer the chambers come above the hall while 
   seed(on, WORK)
   for (const surface of SURFACES)
     for (const [columns, chambersFirst] of [[NARROW_COLS, true], [30, true], [NARROW_COLS + 1, false], [80, false]] as const) {
-      const ui = await $.ui.mount({ ...TEMPLE, props: { ...TEMPLE.props, bodyColumns: columns }, surface })
+      const ui = await plainKeys($.ui.mount({ ...TEMPLE, props: { ...TEMPLE.props, bodyColumns: columns }, surface }))
       if (surface === 'desktop') {
         const a = (await alts(ui)).map(x => x[0])
         const hall = a.findIndex(s => s.startsWith('The Hall: '))
@@ -391,7 +391,7 @@ test(`at ${NARROW_COLS} columns or fewer the chambers come above the hall while 
 test('more than eight working: eight chambers, the rest counted', async ($, on) => {
   seed(on, { agents: Array.from({ length: 11 }, (_, i) => A(`g${i}`, 'general-purpose', { startedAt: i })) })
   for (const surface of SURFACES) {
-    const ui = await $.ui.mount({ ...TEMPLE, surface })
+    const ui = await plainKeys($.ui.mount({ ...TEMPLE, surface }))
     expect((await ui.findAll({ type: 'Button' })).map(b => b.key)).toEqual(['g10', 'g9', 'g8', 'g7', 'g6', 'g5', 'g4', 'g3'].map(id => `chamber:${id}`))
     if (surface === 'desktop') {
       const a = (await alts(ui)).map(x => x[0])
@@ -411,7 +411,7 @@ test('a finished agent celebrates in the hall (a failed one stands grey), then s
     agents: [A('d1', 'eyes-of-horus:thoth', { title: 'Wrote it', status: 'done', endedAt: 64_000 }), A('f1', 'Plan', { title: 'Broke it', status: 'failed', endedAt: 65_000 })],
   })
   for (const surface of SURFACES) {
-    const ui = await $.ui.mount({ ...TEMPLE, surface })
+    const ui = await plainKeys($.ui.mount({ ...TEMPLE, surface }))
     if (surface === 'desktop') {
       const hall = (await alts(ui))[1]!
       expect(hall[0]).toMatch(/^The Hall: Broke it failed, Wrote it celebrating, Ra idle/)
@@ -427,7 +427,7 @@ test('a finished agent celebrates in the hall (a failed one stands grey), then s
   }
   await clock.advance(CELEBRATE_MS)
   for (const surface of SURFACES) {
-    const ui = await $.ui.mount({ ...TEMPLE, surface })
+    const ui = await plainKeys($.ui.mount({ ...TEMPLE, surface }))
     if (surface === 'desktop') expect((await alts(ui))[1]![0]).toMatch(/^The Hall: Ra idle, Anubis idle, Horus idle, Thoth idle/)
     else expect(await ui.find({ type: 'Text', text: '·Thoth' })).toBeDefined()
     await ui.unmount()
@@ -476,7 +476,7 @@ test('focus: ↗ on a chamber fills the pane with it (Back, Transcript on the te
     viewed.length = 0
     toasts.length = 0
     calls.length = 0
-    const mount = () => $.ui.mount({ ...TEMPLE, surface })
+    const mount = () => plainKeys($.ui.mount({ ...TEMPLE, surface }))
     const press = async (key: string) => {
       const ui = await mount()
       await ui.press({ key })
@@ -537,7 +537,7 @@ test('focus on a finished agent: its done pose and time, no Stop; on the termina
   const { focus, raw } = seed(on, { ...WORK, chamber: 'a2' })
   for (const surface of SURFACES) {
     raw.chamber = 'a2'
-    const ui = await $.ui.mount({ ...TEMPLE, surface })
+    const ui = await plainKeys($.ui.mount({ ...TEMPLE, surface }))
     expect(await ui.find({ key: 'stop:agent:a2' })).toBeUndefined()
     if (surface === 'desktop') {
       expect(await ui.find({ key: 'temple-transcript' })).toBeUndefined() // no main view to open on desktop
@@ -562,7 +562,7 @@ test('focus on an ended agent shows its report under the title, cleaned and esca
   const { raw } = seed(on, { ...WORK, agents: [...WORK.agents.slice(0, 1), { ...WORK.agents[1]!, report }], chamber: 'a2' })
   for (const surface of SURFACES) {
     raw.chamber = 'a2'
-    const ui = await $.ui.mount({ ...TEMPLE, surface })
+    const ui = await plainKeys($.ui.mount({ ...TEMPLE, surface }))
     if (surface === 'desktop') {
       const room = (await alts(ui))[1]!
       expect(room[1]).toContain('>Report<')
@@ -582,7 +582,7 @@ test('focus on an ended agent shows its report under the title, cleaned and esca
     }
     await ui.unmount()
     raw.chamber = 'a1' // running: no report block
-    const run = await $.ui.mount({ ...TEMPLE, surface })
+    const run = await plainKeys($.ui.mount({ ...TEMPLE, surface }))
     if (surface === 'desktop') expect((await alts(run))[1]![1]).not.toContain('>Report<')
     else expect(await run.find({ type: 'Text', text: 'Report' })).toBeUndefined()
     await run.unmount()
@@ -594,15 +594,30 @@ test('a focus on an agent the session no longer lists says so, and Back clears i
   for (const surface of SURFACES) {
     raw.chamber = 'ghost'
     focus.length = 0
-    let ui = await $.ui.mount({ ...TEMPLE, surface })
+    let ui = await plainKeys($.ui.mount({ ...TEMPLE, surface }))
     expect(await ui.find({ type: 'Text', text: GONE_TEXT })).toBeDefined()
     expect((await ui.findAll({ type: 'Button' })).map(b => b.key)).toEqual(['temple-back'])
     await ui.press({ key: 'temple-back' })
     await ui.unmount()
     expect(focus).toEqual([''])
-    ui = await $.ui.mount({ ...TEMPLE, surface })
+    ui = await plainKeys($.ui.mount({ ...TEMPLE, surface }))
     expect(await ui.find({ type: 'Text', text: GONE_TEXT })).toBeUndefined()
     expect(await ui.find({ key: 'chamber:a1' })).toBeDefined()
+    await ui.unmount()
+  }
+})
+
+test('a press on the desktop Temple gives every Button a new key, so the pressed one lets go of the focus; the terminal keeps them', async ($, on) => {
+  const { raw } = seed(on, { ...WORK, chamber: 'a1' })
+  for (const surface of SURFACES) {
+    raw.chamber = 'a1'
+    const ui = await $.ui.mount({ ...TEMPLE, surface })
+    const keys = async () => (await ui.findAll({ type: 'Button' })).map(b => b.key)
+    const before = await keys()
+    expect(before).toContain('stop:agent:a1')
+    await ui.press({ key: 'stop:agent:a1' }) // arms it: the view stays, so the same Buttons are drawn again
+    const after = await keys()
+    expect(after).toEqual(surface === 'terminal' ? before : before.map(k => `${k}~1`))
     await ui.unmount()
   }
 })
@@ -652,7 +667,7 @@ test('↗ on a Gods card focuses that agent and opens the Temple; a refused open
     expect(opened).toEqual(['horus-temple:The Temple'])
     expect(toasts).toEqual([])
     // The Temple now shows that agent's chamber alone.
-    ui = await $.ui.mount({ ...TEMPLE, surface })
+    ui = await plainKeys($.ui.mount({ ...TEMPLE, surface }))
     expect(await ui.find({ key: 'temple-back' })).toBeDefined()
     await ui.unmount()
     // A finished agent's card focuses it too; an open that is not placed says why.
@@ -663,7 +678,7 @@ test('↗ on a Gods card focuses that agent and opens the Temple; a refused open
     expect(focus).toEqual(['a1', 'a2'])
     expect(toasts).toEqual(['The Temple is not shown (no-surface)'])
     toasts.length = 0
-    ui = await $.ui.mount({ ...TEMPLE, surface })
+    ui = await plainKeys($.ui.mount({ ...TEMPLE, surface }))
     await ui.press({ key: 'temple-back' })
     await ui.unmount()
   }

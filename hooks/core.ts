@@ -54,7 +54,7 @@ export const hallFilter = atom({ plugin: 'eyes-of-horus', key: 'hallFilter' } as
 export const hallOpen = atom({ plugin: 'eyes-of-horus', key: 'hallOpen' } as const, [], { shape: 'hall-open-1' })
 /** The Stop Button pressed once and awaiting its confirming press: 'turn', `agent:<agentId>`, or ''. Written by the pane (and reset on /clear). */
 export const armedStop = atom({ plugin: 'eyes-of-horus', key: 'armedStop' } as const, '')
-/** Presses on the desktop Gods pane so far (pane.tsx `keyOf`). */
+/** Presses on the desktop's two panes so far (`keyOf` in pane.tsx and temple.tsx). */
 export const panePresses = atom({ plugin: 'eyes-of-horus', key: 'panePresses' } as const, 0)
 /** The agent id whose chamber the Temple focuses, '' for the overview (see hall.ts focusChamber). Written by the pane (a card's ↗) and the Temple. */
 export const chamber = atom({ plugin: 'eyes-of-horus', key: 'chamber' } as const, '')

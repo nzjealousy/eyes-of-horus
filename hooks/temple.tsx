@@ -59,6 +59,7 @@ const sessionLog = atom({ plugin: 'eyes-of-horus', key: 'sessionLog' } as const,
 const armedStop = atom({ plugin: 'eyes-of-horus', key: 'armedStop' } as const, core.armedStop.initial)
 const chamber = atom({ plugin: 'eyes-of-horus', key: 'chamber' } as const, core.chamber.initial)
 const motion = atom({ plugin: 'eyes-of-horus', key: 'motion' } as const, core.motion.initial)
+const panePresses = atom({ plugin: 'eyes-of-horus', key: 'panePresses' } as const, core.panePresses.initial)
 
 /** One agent as its chamber shows it: `key` picks the sprite, `tier` the colour and the `who` line. */
 export type Room = {
@@ -426,18 +427,26 @@ export const registerTemple = (on: On) => {
     return next(e)
   })
 
+  // A press on the desktop re-keys the Buttons, so the pressed one lets go of the focus (why: pane.tsx, its ui.press hook).
+  on('ui.press', { component: 'Pane', requestId: TEMPLE }, async ($, e, next) => {
+    const r = await next(e)
+    if (e.surface === 'desktop') await update($, panePresses, n => n + 1)
+    return r
+  })
+
   on('ui.render', { component: 'Pane', requestId: TEMPLE }, async ($, e, next) => {
     if (e.surface !== 'terminal' && e.surface !== 'desktop') return next(e)
     const ui = $.ui.resolve(e)
     const { Box, Text, Button, Client } = ui
     const W = Math.max(20, e.props.bodyColumns)
-    const [list, flow, log, focusId, armed, moving, now] = await Promise.all([
+    const [list, flow, log, focusId, armed, moving, presses, now] = await Promise.all([
       read($, agents),
       read($, progress),
       read($, sessionLog),
       read($, chamber),
       read($, armedStop),
       read($, motion),
+      read($, panePresses),
       $.clock.now(),
     ])
     setMotion(moving) // before any drawing is built
@@ -472,7 +481,8 @@ export const registerTemple = (on: On) => {
     const nameOf = (r: Room) => r.title || shortType(r.type)
     const stateOf = (r: Room) => (r.status === 'running' ? 'working' : r.status === 'done' ? 'finished' : 'failed')
 
-    const { stopButton, stopAgent } = stopControls($, ui, armed, TEMPLE_TITLE)
+    const keyOf = (key: string) => (e.surface === 'desktop' && presses > 0 ? `${key}~${presses}` : key)
+    const { stopButton, stopAgent } = stopControls($, ui, armed, TEMPLE_TITLE, keyOf)
     const focus = (agentId: string) => () => update($, chamber, cur => focusChamber(cur, agentId))
     const transcript = (agentId: string) => async () => {
       const r = await $.ui.view({ agentId })
@@ -482,7 +492,7 @@ export const registerTemple = (on: On) => {
     // No Transcript on desktop: the desktop session draws no main view, so `$.ui.view` can only refuse there.
     const controls = (a?: HorusAgent) => (
       <Box key="temple-controls" flexDirection="row">
-        <Button key="temple-back" plain onPress={() => update($, chamber, () => '')}>
+        <Button key={keyOf('temple-back')} plain onPress={() => update($, chamber, () => '')}>
           <Text color={T.gold}>Back</Text>
         </Button>
         {a === undefined || e.surface === 'desktop'
@@ -491,7 +501,7 @@ export const registerTemple = (on: On) => {
               <Text key="sep:transcript" dimColor>
                 {' · '}
               </Text>,
-              <Button key="temple-transcript" plain onPress={transcript(a.id)}>
+              <Button key={keyOf('temple-transcript')} plain onPress={transcript(a.id)}>
                 <Text color={T.gold}>Transcript</Text>
               </Button>,
             ]}
@@ -554,7 +564,7 @@ export const registerTemple = (on: On) => {
         <Box key={`room:${r.id}`} flexDirection="column" width={W}>
           <Box flexDirection="row">
             <Text color={edge}>┌ </Text>
-            <Button key={`chamber:${r.id}`} plain onPress={focus(r.id)}>
+            <Button key={keyOf(`chamber:${r.id}`)} plain onPress={focus(r.id)}>
               <Text color={T.text} bold>
                 {head}
               </Text>
@@ -715,7 +725,7 @@ export const registerTemple = (on: On) => {
           />
           <Box position="absolute" top={0} right={0}>
             {/* No `label`: a desktop draws a Button's label as its text, so the ↗ alone is drawn and names it. */}
-            <Button key={`chamber:${r.id}`} plain onPress={focus(r.id)}>
+            <Button key={keyOf(`chamber:${r.id}`)} plain onPress={focus(r.id)}>
               <Text color={T.gold}>↗</Text>
             </Button>
           </Box>

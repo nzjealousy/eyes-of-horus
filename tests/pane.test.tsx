@@ -460,6 +460,8 @@ test('empty state, and other panes and backdrops go to the engine', async ($, on
   const mine = await plainKeys($.ui.mount({ plugin: 'eyes-of-horus', component: 'Backdrop', requestId: 'backdrop', surface: 'desktop', props: { scene: 'horus', plugin: 'eyes-of-horus', glass } }))
   const art = String((await mine.find({ type: 'Svg' }))?.props.source)
   expect(art).toContain('<tspan') // the ASCII eye, not the old Wedjat paths
+  expect(art).toContain('EYES OF HORUS')
+  expect(art.length).toBeLessThan(131072) // Backdrop's cap
   expect(art).not.toContain('<path')
   await mine.unmount()
   const theirs = await plainKeys($.ui.mount({ plugin: 'eyes-of-horus', component: 'Backdrop', requestId: 'backdrop', surface: 'desktop', props: { scene: 'x', plugin: 'other', glass } }))

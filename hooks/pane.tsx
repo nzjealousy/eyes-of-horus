@@ -115,23 +115,50 @@ export const groupCards = (cards: readonly Card[]) => ({
 export const GLYPH: Record<HorusTaskStatus, string> = { running: '●', done: '✓', failed: '✗', pending: '○' }
 export const STATUS_COLOR: Record<HorusTaskStatus, string> = { running: T.aqua, done: T.ok, failed: T.err, pending: T.dim }
 
-// Flat obsidian under a faint, still frame of the ASCII eye (eye-view's own cells and colours, sunk toward the background).
-// Each row is stretched to the frame's width (textLength) so the desktop's SVG font cannot skew the picture.
+// The title scene as vector art (Backdrop embeds no images): gold ASCII frame, brackets, pyramids, a dotted ring
+// round the still ASCII eye, and the title, all sunk toward the background. Rows use textLength so fonts cannot skew them.
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 export const BACKDROP_SVG = (() => {
+  const g = mix(T.gold, T.bg, 0.55)
+  const row = (x: number, y: number, w: number, t: string, size = 14, fill = g) =>
+    `<text x="${x}" y="${y}" font-size="${size}" textLength="${w}" lengthAdjust="spacingAndGlyphs" fill="${fill}">${esc(t)}</text>`
+  const out: string[] = []
+  // Frame: dashed rules with a dotted row inside, top and bottom.
+  for (const [y, d] of [[40, 62], [1048, 1026]] as const) {
+    out.push(row(100, y, 1720, '+' + '-='.repeat(85) + '+'), row(100, d, 1720, ': ' + '. '.repeat(85) + ':'))
+  }
+  // Side brackets ending in [o], mirrored.
+  for (const [y, w] of [[340, 300], [430, 220], [520, 300]] as const) {
+    out.push(row(50, y - 45, 120, '----------+'), row(160, y, w, '+' + '-'.repeat(Math.round(w / 12)) + '[o]'))
+    out.push(row(1750, y - 45, 120, '+----------'), row(1920 - 160 - w, y, w, '[o]' + '-'.repeat(Math.round(w / 12)) + '+'))
+  }
+  // Pyramids over water at both corners.
+  const pyr = ['    /\\    ', '   /  \\   ', '  /    \\  ', ' /      \\ ', '/________\\']
+  for (const x of [130, 1530]) {
+    pyr.forEach((l, i) => out.push(row(x, 690 + i * 28, 260, l, 26)))
+    out.push(row(x - 40, 832, 340, '~'.repeat(30)))
+  }
+  // Dotted ring.
+  for (let i = 0; i < 96; i++) {
+    const a = (i / 96) * Math.PI * 2
+    out.push(`<text x="${(960 + 470 * Math.cos(a)).toFixed(0)}" y="${(440 + 345 * Math.sin(a)).toFixed(0)}" font-size="14" fill="${g}">${i % 8 ? '.' : '+'}</text>`)
+  }
+  // The still ASCII eye, centred in the ring.
   const [cw, ch] = [0.6, 1.2]
-  const rows = eyeCells(EYE_W, EYE_H, { ox: 0, oy: 0, open: 1 }).map(merge)
-  const text = rows
-    .map((row, i) =>
-      `<text x="0" y="${((i + 0.8) * ch).toFixed(1)}" textLength="${EYE_W * cw}" lengthAdjust="spacingAndGlyphs">` +
-      row.map(([t, c]) => `<tspan fill="${mix(c, T.bg, 0.7)}">${esc(t)}</tspan>`).join('') +
-      '</text>',
-    )
+  const eye = eyeCells(EYE_W, EYE_H, { ox: 0, oy: 0, open: 1 })
+    .map(merge)
+    .map((r, i) =>
+      `<text x="0" y="${((i + 0.8) * ch).toFixed(1)}" font-size="1" textLength="${EYE_W * cw}" lengthAdjust="spacingAndGlyphs">` +
+      r.map(([t, c]) => `<tspan fill="${mix(c, T.bg, 0.5)}">${esc(t)}</tspan>`).join('') + '</text>')
     .join('')
+  out.push(`<svg x="660" y="200" width="600" height="480" viewBox="0 0 ${EYE_W * cw} ${EYE_H * ch}">${eye}</svg>`)
+  // Title.
+  out.push(`<text x="960" y="950" font-size="120" font-weight="bold" text-anchor="middle" letter-spacing="24" fill="${mix(T.gold, T.bg, 0.4)}">EYES OF HORUS</text>`)
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" viewBox="0 0 ${EYE_W * cw} ${EYE_H * ch}">` +
-    `<rect width="100%" height="100%" fill="${T.bg}"/>` +
-    `<g font-family="monospace" font-size="1" xml:space="preserve">${text}</g></svg>`
+    `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">` +
+    `<defs><radialGradient id="glow" cx="50%" cy="42%" r="60%"><stop offset="0" stop-color="${mix('#1c2a55', T.bg, 0.3)}"/><stop offset="1" stop-color="${T.bg}"/></radialGradient></defs>` +
+    `<rect width="100%" height="100%" fill="url(#glow)"/>` +
+    `<g font-family="monospace" xml:space="preserve">${out.join('')}</g></svg>`
   )
 })()
 
@@ -560,7 +587,7 @@ export const registerPane = (on: On) => {
   on('ui.render', { component: 'Backdrop' }, ($, e, next) => {
     if (e.surface !== 'desktop' || e.props.plugin !== 'eyes-of-horus') return next(e)
     const { Svg } = $.ui.resolve(e)
-    return <Svg source={BACKDROP_SVG} alt="Obsidian black with a faint ASCII eye" />
+    return <Svg source={BACKDROP_SVG} alt="Dimmed Eyes of Horus title scene: gold ASCII frame, pyramids and the eye" />
   })
 
   // A pane opened again starts its clocks from the tree it gets, so that one must be new.

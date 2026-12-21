@@ -459,7 +459,7 @@ test('empty state, and other panes and backdrops go to the engine', async ($, on
   const glass = { blur: 36, tint: '#8b5cf6', opacity: 0.25 }
   const mine = await plainKeys($.ui.mount({ plugin: 'eyes-of-horus', component: 'Backdrop', requestId: 'backdrop', surface: 'desktop', props: { scene: 'horus', plugin: 'eyes-of-horus', glass } }))
   const art = String((await mine.find({ type: 'Svg' }))?.props.source)
-  expect(art).toContain('#000000') // black
+  expect(art).toContain('#1e1e2e') // dark slate
   expect(art.length).toBeLessThan(131072) // Backdrop's cap
   expect(art).not.toContain('<path')
   await mine.unmount()

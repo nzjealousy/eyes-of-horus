@@ -114,11 +114,11 @@ export const groupCards = (cards: readonly Card[]) => ({
 export const GLYPH: Record<HorusTaskStatus, string> = { running: '●', done: '✓', failed: '✗', pending: '○' }
 export const STATUS_COLOR: Record<HorusTaskStatus, string> = { running: T.aqua, done: T.ok, failed: T.err, pending: T.dim }
 
-// Dark purple under the panel's glass; the glass blurs and tints it.
-export const BACKDROP_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><rect width="100%" height="100%" fill="#1a1028"/></svg>`
+// Black under the panel's glass; the glass blurs and tints it.
+export const BACKDROP_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><rect width="100%" height="100%" fill="#000000"/></svg>`
 
-// Gold glass over the dark purple backdrop.
-const BACKDROP = { id: 'horus', glass: { blur: 36, tint: T.gold, opacity: 0.35 } }
+// Purple glass over the black backdrop.
+const BACKDROP = { id: 'horus', glass: { blur: 36, tint: T.purple, opacity: 0.25 } }
 type Backdrop = typeof BACKDROP
 // 2.1.319 replaced $.ui.backdrop({ id, glass }) with $.theme.set({ backdrop }), where 2.1.330 takes { scene, glass } and
 // refuses an `id` alone. Either call may be missing from the types and the engine at hand, hence this narrow local view
@@ -542,7 +542,7 @@ export const registerPane = (on: On) => {
   on('ui.render', { component: 'Backdrop' }, ($, e, next) => {
     if (e.surface !== 'desktop' || e.props.plugin !== 'eyes-of-horus') return next(e)
     const { Svg } = $.ui.resolve(e)
-    return <Svg source={BACKDROP_SVG} alt="Dark purple" />
+    return <Svg source={BACKDROP_SVG} alt="Black" />
   })
 
   // A pane opened again starts its clocks from the tree it gets, so that one must be new.

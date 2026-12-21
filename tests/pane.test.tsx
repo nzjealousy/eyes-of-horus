@@ -211,7 +211,7 @@ test('setBackdrop takes whichever call the engine has and never throws', async (
   // Neither, or both refuse: nothing escapes.
   await setBackdrop({ ui: {} } as unknown as BackdropApi)
   await setBackdrop({ theme: { set: () => Promise.reject(new Error('no surface')) }, ui: {} } as unknown as BackdropApi)
-  expect(seen).toEqual(['ui:#e8b84a:0.35', 'theme:horus'])
+  expect(seen).toEqual(['ui:#8b5cf6:0.25', 'theme:horus'])
 })
 
 const PANE = {
@@ -456,10 +456,10 @@ test('empty state, and other panes and backdrops go to the engine', async ($, on
     expect((await other.find({ type: 'Text' }))?.text).toBe('engine')
     await other.unmount()
   }
-  const glass = { blur: 36, tint: '#e8b84a', opacity: 0.35 }
+  const glass = { blur: 36, tint: '#8b5cf6', opacity: 0.25 }
   const mine = await plainKeys($.ui.mount({ plugin: 'eyes-of-horus', component: 'Backdrop', requestId: 'backdrop', surface: 'desktop', props: { scene: 'horus', plugin: 'eyes-of-horus', glass } }))
   const art = String((await mine.find({ type: 'Svg' }))?.props.source)
-  expect(art).toContain('#1a1028') // dark purple
+  expect(art).toContain('#000000') // black
   expect(art.length).toBeLessThan(131072) // Backdrop's cap
   expect(art).not.toContain('<path')
   await mine.unmount()
@@ -487,7 +487,7 @@ test('session start sets the backdrop and opens the pane, and survives refusals'
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1 }, rateLimits: [] } }))
   const r = await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   expect(r.cwd).toBe('/')
-  expect(calls).toEqual(['backdrop:horus:#e8b84a', 'open:horus:The Field of Reeds (Aaru)'])
+  expect(calls).toEqual(['backdrop:horus:#8b5cf6', 'open:horus:The Field of Reeds (Aaru)'])
 })
 
 test('bars fill from step reports; the roster lists every god and worker', async () => {

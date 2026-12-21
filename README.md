@@ -134,7 +134,7 @@ Installed through `horus-kit`? The same two commands update the mod, and `claude
 | --- | --- |
 | `/eyes-of-horus:horus-flow <task>` | Plans a task, delegates it to the five god agents and checks their work. |
 | `/voiceover [on\|off\|test]` | Voice-over on or off, or speak one test line. |
-| `/horus-eye` | Says what the eye is doing, the size the plugin asked for (region, frame, `/horus-fit` percent) and the last drawing fault, if any. Paste it into a bug report. |
+| `/horus-eye [on\|off]` | `off` hides the eye, `on` shows it again (saved across sessions). With no argument, says what the eye is doing, the size the plugin asked for (region, frame, `/horus-fit` percent) and the last drawing fault, if any. Paste it into a bug report. |
 | `/horus-doctor` | One line per part: surfaces, panes, motion, stored counts, and whether a plugin can call TaskStop (a harmless probe). |
 | `/temple` | Opens the Temple pane. |
 | `/horus-motion [on\|off]` | The mod's animations on or off; no argument toggles. On by default. |

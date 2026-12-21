@@ -12,6 +12,7 @@ const agents = atom({ plugin: 'eyes-of-horus', key: 'agents' } as const, core.ag
 const progress = atom({ plugin: 'eyes-of-horus', key: 'progress' } as const, core.progress.initial, { shape: core.progress.shape! })
 const motion = atom({ plugin: 'eyes-of-horus', key: 'motion' } as const, core.motion.initial)
 const fitSlack = atom({ plugin: 'eyes-of-horus', key: 'fitSlack' } as const, core.fitSlack.initial)
+const eyeShown = atom({ plugin: 'eyes-of-horus', key: 'eyeShown' } as const, core.eyeShown.initial)
 
 export const MAX_FIT = 40
 /** `/horus-fit`'s argument: a whole percent 0 to MAX_FIT ('off' is 0), '' asks for the current value; anything else is undefined. */
@@ -99,6 +100,7 @@ export const registerDoctor = (on: On) => {
         return PANES.map(id => `${id} ${paneState(panes, id)}`).join('; ')
       }),
       check('Motion', async () => ((await read($, motion)) ? 'on' : 'off (/horus-motion on)')),
+      check('Eye', async () => ((await read($, eyeShown)) ? 'on' : 'off (/horus-eye on)')),
       check('Eye width free', async () => `${await read($, fitSlack)}% (/horus-fit 0-${MAX_FIT}; raise it if the eye's rows wrap)`),
       check('Log entries', async () => String((await read($, sessionLog)).length)),
       check('Agents', async () => String((await read($, agents)).length)),

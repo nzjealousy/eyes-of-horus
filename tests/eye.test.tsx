@@ -613,6 +613,28 @@ test('on the desktop the idle eye sits under the reply once the hide window ends
   expect(diag).toContain('desktop reply: m1 -> eye')
 })
 
+test('/horus-eye off hides the desktop eye, on shows it again; anything else is usage', async ($, on) => {
+  const { clock } = session(on)
+  on('session.surfaces', () => ({ value: ['desktop'] }))
+  engine(on)
+  await $.turn.complete({ ...TURN, answer: 'All tests pass.' })
+  await clock.advance(HIDE_MS)
+  const mount = () => $.ui.mount({ plugin: 'eyes-of-horus', surface: 'desktop', component: 'AssistantMessage', requestId: 'm1', props: { text: 'All tests pass.', isFirstOfReply: false } } as const)
+  const eyeDrawn = async () => {
+    const ui = await mount()
+    const found = (await ui.find({ type: 'Client', key: 'eye' })) !== undefined
+    await ui.unmount()
+    return found
+  }
+
+  expect((await $.command.run({ ...RUN, command: 'horus-eye', args: 'off' })).text).toBe('The eye is off.')
+  expect(await eyeDrawn()).toBe(false)
+  expect((await $.command.run({ ...RUN, command: 'horus-eye', args: '' })).text).toContain('Eye: off (/horus-eye on shows it again).')
+  expect((await $.command.run({ ...RUN, command: 'horus-eye', args: 'maybe' })).text).toMatch(/^Usage: \/horus-eye \[on\|off\]/)
+  expect((await $.command.run({ ...RUN, command: 'horus-eye', args: 'ON' })).text).toBe('The eye is on.')
+  expect(await eyeDrawn()).toBe(true)
+})
+
 // A main turn on the desktop, its blocks staying mounted as the chat keeps them: `at` names the ones the eye is under.
 async function chat($: Engine, on: On) {
   const { clock } = session(on)

@@ -10,6 +10,7 @@ import type { HallHead, HallRow } from './hall'
 import { motionCss, motionOn, setMotion } from './motion'
 import { openChamber, stopControls } from './stop'
 import * as T from './theme'
+import { eyeCells, H as EYE_H, merge, mix, W as EYE_W } from './clients/eye-view'
 
 const PANE = 'horus'
 
@@ -114,18 +115,25 @@ export const groupCards = (cards: readonly Card[]) => ({
 export const GLYPH: Record<HorusTaskStatus, string> = { running: '●', done: '✓', failed: '✗', pending: '○' }
 export const STATUS_COLOR: Record<HorusTaskStatus, string> = { running: T.aqua, done: T.ok, failed: T.err, pending: T.dim }
 
-// Flat obsidian, with a faint gold Wedjat (eye of Horus).
-const BACKDROP_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" preserveAspectRatio="none" viewBox="0 0 100 100">' +
-  `<rect width="100" height="100" fill="${T.bg}"/>` +
-  '<svg x="20" y="20" width="60" height="60" viewBox="0 0 120 80" preserveAspectRatio="xMidYMid meet">' +
-  `<g fill="none" stroke="${T.gold}" stroke-width="2.5" stroke-linecap="round" opacity="0.08">` +
-  '<path d="M10 18 Q60 0 110 14"/>' +
-  '<path d="M14 38 Q60 6 106 38 Q60 62 14 38 Z"/>' +
-  `<circle cx="60" cy="36" r="11" fill="${T.gold}"/>` +
-  '<path d="M52 50 L46 74"/>' +
-  '<path d="M72 48 Q92 62 84 72 Q76 78 72 70"/>' +
-  '</g></svg></svg>'
+// Flat obsidian under a faint, still frame of the ASCII eye (eye-view's own cells and colours, sunk toward the background).
+// Each row is stretched to the frame's width (textLength) so the desktop's SVG font cannot skew the picture.
+const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+export const BACKDROP_SVG = (() => {
+  const [cw, ch] = [0.6, 1.2]
+  const rows = eyeCells(EYE_W, EYE_H, { ox: 0, oy: 0, open: 1 }).map(merge)
+  const text = rows
+    .map((row, i) =>
+      `<text x="0" y="${((i + 0.8) * ch).toFixed(1)}" textLength="${EYE_W * cw}" lengthAdjust="spacingAndGlyphs">` +
+      row.map(([t, c]) => `<tspan fill="${mix(c, T.bg, 0.7)}">${esc(t)}</tspan>`).join('') +
+      '</text>',
+    )
+    .join('')
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" viewBox="0 0 ${EYE_W * cw} ${EYE_H * ch}">` +
+    `<rect width="100%" height="100%" fill="${T.bg}"/>` +
+    `<g font-family="monospace" font-size="1" xml:space="preserve">${text}</g></svg>`
+  )
+})()
 
 // The spec's obsidian-purple glass; no theme key holds this tint.
 const BACKDROP = { id: 'horus', glass: { blur: 18, tint: '#0c0816', opacity: 0.78 } }
@@ -552,7 +560,7 @@ export const registerPane = (on: On) => {
   on('ui.render', { component: 'Backdrop' }, ($, e, next) => {
     if (e.surface !== 'desktop' || e.props.plugin !== 'eyes-of-horus') return next(e)
     const { Svg } = $.ui.resolve(e)
-    return <Svg source={BACKDROP_SVG} alt="Obsidian black with a faint gold Eye of Horus" />
+    return <Svg source={BACKDROP_SVG} alt="Obsidian black with a faint ASCII eye" />
   })
 
   // A pane opened again starts its clocks from the tree it gets, so that one must be new.

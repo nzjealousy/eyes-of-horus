@@ -14,6 +14,7 @@ const tail = atom({ plugin: 'eyes-of-horus', key: 'tail' } as const, core.tail.i
 const turnSeq = atom({ plugin: 'eyes-of-horus', key: 'turnSeq' } as const, core.turnSeq.initial)
 const voice = atom({ plugin: 'eyes-of-horus', key: 'voice' } as const, core.voice.initial, { shape: core.voice.shape! })
 const fitSlack = atom({ plugin: 'eyes-of-horus', key: 'fitSlack' } as const, core.fitSlack.initial)
+const eyeShown = atom({ plugin: 'eyes-of-horus', key: 'eyeShown' } as const, core.eyeShown.initial)
 
 const PLUGIN = 'eyes-of-horus'
 export const HIDE_MS = 3000
@@ -89,6 +90,8 @@ export type Snapshot = {
   place?: { id: string; at: number; result: string }
   seen: Readonly<Record<string, Seen>>
   fault?: { line: string; at: number }
+  /** True when `/horus-eye off` hides the eye. */
+  eyeOff?: boolean
 }
 
 // shortcut: diagnostics and the latest reply live in module variables, emptied by a hot reload; session.start reads the
@@ -116,6 +119,7 @@ export function diagnose(s: Snapshot): string {
   const hiding = what === 'none' && s.phase === 'idle' ? ` (hidden ${((HIDE_MS - (s.now - s.tail)) / 1000).toFixed(1)}s more after the reply)` : ''
   const draws = Object.entries(s.seen).map(([where, x]) => `  ${where}: ${x.id} -> ${x.what}, ${ago(x.at)}`)
   return [
+    ...(s.eyeOff ? ['Eye: off (/horus-eye on shows it again).'] : []),
     `Horus eye: phase ${s.phase}, turn ${s.turnSeq}, ${s.tail > 0 ? `last reply ${ago(s.tail)}` : 'no reply yet'}.`,
     `Now showing: ${what}${hiding}. Voice-over ${s.voice.enabled ? 'on' : 'off'}${s.voice.speaking ? ', speaking' : ''}.`,
     `Surfaces: ${s.surfaces.join(', ') || 'none attached'}.`,
@@ -187,7 +191,6 @@ const lastAssistantText = async ($: $) =>
 
 /** The eye's region width: the largest frame and its margin, narrower on a narrow surface (the frame inside follows it). */
 export const eyeWidth = (columns = 80) => Math.max(16, Math.min(MAX_W + MARGIN, columns - 2))
-
 /** Cells the desktop eye moves right of centre (about 14 px at its cell width). */
 const DESKTOP_SHIFT = 2
 
@@ -222,10 +225,12 @@ export const registerEye = (on: On) => {
       const started = await next(e)
       for (const c of [
         { name: 'voiceover', description: 'Read replies aloud; the pulse above the prompt becomes a speech wave', argumentHint: '[on|off|test]' },
-        { name: 'horus-eye', description: 'Say where the Horus eye is drawn and why it shows or hides' },
+        { name: 'horus-eye', description: 'Hide or show the Horus eye; no argument says where it is drawn and why', argumentHint: '[on|off]' },
       ]) {
         await $.command.register(c).catch(() => undefined)
       }
+      const saved = await $.store.get('eyeShown').catch(() => undefined)
+      if (typeof saved === 'boolean') await update($, eyeShown, () => saved)
       // A session starts silent: a speech wave left over from a dropped run would never clear.
       await update($, voice, v => ({ ...v, speaking: false, subtitle: '' }))
       lastReply = await lastAssistantText($)
@@ -247,7 +252,15 @@ export const registerEye = (on: On) => {
     return { text: `Voice-over is ${v.enabled ? 'on' : 'off'}.` }
   })
 
-  on('command.run', { command: 'horus-eye' }, async $ => {
+  on('command.run', { command: 'horus-eye' }, async ($, e) => {
+    const arg = e.args.trim().toLowerCase()
+    if (arg === 'on' || arg === 'off') {
+      await update($, eyeShown, () => arg === 'on')
+      await $.store.set('eyeShown', arg === 'on').catch(() => undefined)
+      $.ui.invalidate('ui.render')
+      return { text: `The eye is ${arg}.` }
+    }
+    if (arg !== '') return { text: 'Usage: /horus-eye [on|off] (no argument reports where the eye is drawn)' }
     const v = await read($, voice)
     const text = diagnose({
       now: await $.clock.now(),
@@ -262,6 +275,7 @@ export const registerEye = (on: On) => {
       place: diag.place,
       seen: diag.seen,
       fault: diag.fault,
+      eyeOff: !(await read($, eyeShown)),
     })
     return { text }
   })
@@ -318,7 +332,7 @@ export const registerEye = (on: On) => {
 
   // Terminal route: the newest placed row, the eye centred in it. Asks from any surface are noted for /horus-eye.
   on('ui.render', { component: 'Placed' }, async ($, e, next) => {
-    if (e.props.plugin !== PLUGIN) return next(e)
+    if (e.props.plugin !== PLUGIN || !(await read($, eyeShown))) return next(e)
     const p = await read($, phase)
     const seq = await read($, turnSeq)
     const isCurrent = e.props.id === rowId(p, seq)
@@ -336,7 +350,7 @@ export const registerEye = (on: On) => {
 
   // Desktop route: under the block that ends the latest main reply, or during a turn under the turn's newest text.
   on('ui.render', { component: 'AssistantMessage', surface: 'desktop' }, async ($, e, next) => {
-    if (!endsReply(turnText ?? lastReply, e.props.text)) return next(e)
+    if (!endsReply(turnText ?? lastReply, e.props.text) || !(await read($, eyeShown))) return next(e)
     const p = await read($, phase)
     const v = await read($, voice)
     const what = show(p, await read($, tail), await $.clock.now(), v.speaking)
